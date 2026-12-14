@@ -77,31 +77,18 @@ public class DepthCaptureState {
     }
 
     // === Buffer pool for readback copies ===
-    private static final int POOL_CAPACITY = 4;
-    private static final Queue<FloatBuffer> bufferPool = new ArrayDeque<>();
+    private static volatile FrameBufferPool pool;
 
-    /** Acquire a FloatBuffer from the pool, or allocate a new one. */
-    public static FloatBuffer acquireBuffer() {
-        synchronized (bufferPool) {
-            FloatBuffer buf = bufferPool.poll();
-            if (buf != null && buf.capacity() == width * height) {
-                buf.clear();
-                return buf;
-            }
-        }
-        return ByteBuffer.allocateDirect(width * height * 4)
-                .order(ByteOrder.nativeOrder())
-                .asFloatBuffer();
+    public static void begin(FrameBufferPool buffers) {
+        pool = buffers;
+        active = true;
     }
 
-    /** Return a consumed FloatBuffer to the pool for reuse. */
-    public static void releaseBuffer(FloatBuffer buf) {
-        if (buf == null) return;
-        synchronized (bufferPool) {
-            if (active && buf.capacity() == width * height && bufferPool.size() < POOL_CAPACITY) {
-                bufferPool.add(buf);
-            }
-        }
+    public static FloatBuffer acquireBuffer() { return pool.acquire(); }
+
+    public static void releaseBuffer(FloatBuffer data) {
+        FrameBufferPool current = pool;
+        if (current != null && data != null) current.release(data);
     }
 
     public static synchronized long nextExportFrameId() {
@@ -213,12 +200,6 @@ public class DepthCaptureState {
         IrisDepthCaptureState.reset();
 
         DEPTH_QUEUE.reset();
-        synchronized (bufferPool) {
-            // Buffers in this pool come from ByteBuffer.allocateDirect(), not
-            // MemoryUtil.memAlloc(). Their native storage is JVM-owned and
-            // must only be reclaimed by the DirectByteBuffer Cleaner.
-            bufferPool.clear();
-        }
-
+        pool = null;
     }
 }

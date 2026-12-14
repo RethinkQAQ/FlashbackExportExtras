@@ -21,7 +21,7 @@
  */
 package com.rethinkqaq.flashbackexportextras.exporting;
 
-import com.mojang.blaze3d.platform.NativeImage;
+
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtras;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExrCompression;
 import org.lwjgl.PointerBuffer;
@@ -49,7 +49,7 @@ import java.util.List;
  * Perf: All native buffers and EXR structs are pre-allocated once and reused
  * across frames to eliminate per-frame allocation overhead (~40MB/frame).
  */
-public class MultiLayerExrWriter implements AutoCloseable {
+public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
 
     private static final int NUM_CHANNELS = 5;
     private static final float INV_255 = 1.0f / 255.0f;
@@ -168,39 +168,20 @@ public class MultiLayerExrWriter implements AutoCloseable {
      * Writes one multi-layer EXR frame.
      * Fills pre-allocated buffers with new data, then calls tinyexr.
      */
-    public void writeFrame(NativeImage colorImage, DepthCaptureState.DepthFrame depthFrame,
-                           int frameNumber) throws IOException {
-        fillSdrColor(colorImage);
-        fillDepth(depthFrame);
-        writeExr(frameNumber);
+    @Override public void write(ExportFrame frame) throws IOException {
+        if (frame.width() != width || frame.height() != height || frame.id() != frameCount)
+            throw new IOException("Unexpected EXR dimensions or frame number " + frame.id());
+        if (sceneLinearHdr) fillSceneLinearHdrColor(frame.color().linear);
+        else fillSdrColor(frame.color().pixels);
+        fillDepth(frame.depth());
+        writeExr(frameCount);
         frameCount++;
     }
 
-    /** Writes scene-linear Rec.709 RGBA16F color with the matching depth frame. */
-    public void writeHdrFrame(ByteBuffer rgba16f, DepthCaptureState.DepthFrame depthFrame,
-                              int frameNumber) throws IOException {
-        fillSceneLinearHdrColor(rgba16f);
-        fillDepth(depthFrame);
-        writeExr(frameNumber);
-        frameCount++;
-    }
-
-    /**
-     * Fills the pre-allocated float buffers from NativeImage and depth buffer.
-     *
-     * Uses getPixelsRGBA() for a single bulk copy (one memcpy) instead of
-     * width*height individual JNI calls to getPixelRGBA(x,y).
-     */
-    private void fillSdrColor(NativeImage colorImage) {
+    private void fillSdrColor(int[] pixelArray) {
         float inv255 = INV_255;
         int pixelCount = width * height;
-
-        // --- Pass 1: Bulk copy pixels, then extract RGBA in pure Java ---
-        /*? if >=1.21.4 {*/
-        /*int[] pixelArray = colorImage.getPixelsABGR();
-        *//*?} else {*/
-        int[] pixelArray = colorImage.getPixelsRGBA();
-        /*?}*/
+        if (pixelArray.length != pixelCount) throw new IllegalArgumentException("Wrong SDR frame size");
         for (int i = 0; i < pixelCount; i++) {
             int pixel = pixelArray[i];
             // 0xAABBGGRR → individual float channels
@@ -319,8 +300,9 @@ public class MultiLayerExrWriter implements AutoCloseable {
         imagePtrs.rewind();
         image.images(imagePtrs);
 
-        ByteBuffer pathBuf = MemoryUtil.memUTF8(filePath.toAbsolutePath().toString());
-        PointerBuffer err = MemoryUtil.memAllocPointer(1);
+        Path temporary = Files.createTempFile(outputDir, ".frame-", ".tmp");
+        ByteBuffer pathBuf = MemoryUtil.memUTF8(temporary.toAbsolutePath().toString());
+        PointerBuffer err = MemoryUtil.memCallocPointer(1);
         try {
             long tinyExrStarted = System.nanoTime();
             int result = TinyEXR.SaveEXRImageToFile(image, header, pathBuf, err);
@@ -330,12 +312,20 @@ public class MultiLayerExrWriter implements AutoCloseable {
                 String error = errAddr != 0 ? MemoryUtil.memUTF8(errAddr) : "unknown error";
                 throw new IOException("tinyexr SaveEXRImageToFile failed: " + error + " (code " + result + ")");
             }
+            try {
+                Files.move(temporary, filePath, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, filePath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
             long fileSize = Files.exists(filePath) ? Files.size(filePath) : -1L;
             ExportPerformanceTrace.tinyExr(frameNumber, tinyExrNanos, fileSize,
                     compressionType, filePath.toString());
         } finally {
+            if (err.get(0) != 0) TinyEXR.nFreeEXRErrorMessage(err.get(0));
             MemoryUtil.memFree(err);
             MemoryUtil.memFree(pathBuf);
+            Files.deleteIfExists(temporary);
         }
     }
 

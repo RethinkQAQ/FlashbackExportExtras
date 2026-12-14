@@ -28,6 +28,8 @@ import com.moulberry.flashback.exporting.*;
 /*import com.moulberry.flashback.exporting.ImageFrame;
 *//*?}*/
 import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
+import com.rethinkqaq.flashbackexportextras.integration.DownloadTag;
+import com.rethinkqaq.flashbackexportextras.integration.ExrVideoWriter;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -55,6 +57,9 @@ import java.nio.file.Path;
 public class MixinExportJob {
 
     @Unique private ExportSession feeSession;
+    @Unique private ExrVideoWriter feeExr;
+    @Shadow private void submitDownloadedFrames(VideoWriter writer, SaveableFramebufferQueue downloader,
+                                               boolean drain) { throw new AssertionError(); }
     @Shadow private int writtenFrames;
 
     //? if >=1.21.5 {
@@ -144,10 +149,8 @@ public class MixinExportJob {
         if (isExrMode) {
             Path outputDir = feeSession.request.output();
             FlashbackExportExtras.LOGGER.info("OpenEXR frame output directory: {}", outputDir);
-            int w = settings.resolutionX();
-            int h = settings.resolutionY();
-            return new ExrVideoWriter(outputDir, w, h, isExrSceneLinearHdr,
-                    feeSession.request.options().compression(), feeSession.request.options().linearDepth());
+            feeExr = new ExrVideoWriter(feeSession, isExrSceneLinearHdr);
+            return feeExr;
         }
         /*? if hdr {*/
         if (isHdrMode) {
@@ -204,7 +207,7 @@ public class MixinExportJob {
             DepthCaptureState.width = self.getWidth();
             DepthCaptureState.height = self.getHeight();
             DepthCaptureState.linearize = feeSession.request.options().linearDepth();
-            DepthCaptureState.active = true;
+            DepthCaptureState.begin(feeExr.pool());
         }
 
         /*? if hdr {*/
@@ -234,6 +237,7 @@ public class MixinExportJob {
             remap = false)
     private SaveableFramebuffer flashbackexportextras$reserveDepthFrame(
             SaveableFramebufferQueue downloader) {
+        if (isExrMode) feeExr.beforeCapture(() -> submitDownloadedFrames(feeExr, downloader, true));
         SaveableFramebuffer framebuffer = downloader.take();
         if (isExrMode) {
             long frameId = DepthCaptureState.reserveExportFrameId();
@@ -259,6 +263,9 @@ public class MixinExportJob {
                 throw new IllegalStateException("No matching depth capture completed before color download: "
                         + "expected=" + flashbackexportextras_nextDepthColorFrameId + ", actual=" + frameId);
             }
+            feeExr.capture(frameId, (DownloadTag) (Object) framebuffer, new ExportFrame.Camera(
+                    DepthCaptureState.camX, DepthCaptureState.camY, DepthCaptureState.camZ,
+                    DepthCaptureState.camYaw, DepthCaptureState.camPitch, DepthCaptureState.keyframeTargetFov));
             if (isExrSceneLinearHdr) {
                 GpuExportBackendFactory.get().captureSceneLinearHdr(
                         target, target.width, target.height, frameId);
@@ -439,6 +446,7 @@ public class MixinExportJob {
             /*?}*/
         });
         flashbackexportextras$cleanupStep("GPU backend", GpuExportBackendFactory::reset);
+        feeExr = null;
         cameraExporter = null;
         isExrMode = false;
         isExrSceneLinearHdr = false;

@@ -17,6 +17,7 @@
   ],
   "mixins": [
     "MixinExportJob",
+    "MixinSaveableFramebuffer",
     "ExportJobTempFileInfoAccess",
     "MixinHDRModConfig",
     "MixinHdrModColorTransformRenderer"
