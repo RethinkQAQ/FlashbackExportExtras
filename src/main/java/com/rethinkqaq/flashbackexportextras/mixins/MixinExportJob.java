@@ -22,11 +22,11 @@
 package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.NativeImage;
+
 import com.moulberry.flashback.exporting.*;
-/*? if >=26.1 {*/
-/*import com.moulberry.flashback.exporting.ImageFrame;
-*//*?}*/
+//? if hdr {
+import com.rethinkqaq.flashbackexportextras.integration.HdrVideoWriter;
+//?}
 import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
 import com.rethinkqaq.flashbackexportextras.integration.DownloadTag;
 import com.rethinkqaq.flashbackexportextras.integration.ExrVideoWriter;
@@ -51,7 +51,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
-import java.nio.FloatBuffer;
+
 import java.nio.file.Path;
 
 @Mixin(value = ExportJob.class, remap = false)
@@ -108,8 +108,6 @@ public class MixinExportJob {
     @Unique
     private HdrVideoWriter hdrWriterRef;
 
-    @Unique
-    private long flashbackexportextras_hdrCaptureFrameCount;
     /*?}*/
 
     // === Redirect createVideoWriter ===
@@ -156,7 +154,15 @@ public class MixinExportJob {
         }
         /*? if hdr {*/
         if (isHdrMode) {
-            Path tempPath = java.nio.file.Path.of(tempFileName);
+            //? if >=26.1 {
+            /*if (settings.depthMap() || settings.projection() == com.moulberry.flashback.combo_options.ExportProjection.CUBE_MAP
+                    || settings.projection() == com.moulberry.flashback.combo_options.ExportProjection.EQUIRECTANGULAR)
+                throw new IOException("HDR10 requires a single color view");
+            *///?}
+            if (settings.ssaa()) throw new IOException("HDR10 does not support SSAA");
+            if (tempFileName == null || java.nio.file.Files.isDirectory(settings.output()))
+                throw new IOException("HDR10 requires a video file");
+            Path tempPath = Path.of(tempFileName);
             int w = settings.resolutionX();
             int h = settings.resolutionY();
             FlashbackExportExtras.LOGGER.info("HDR export temporary path: {}, final path: {}", tempPath, settings.output());
@@ -164,7 +170,7 @@ public class MixinExportJob {
                     ? settings.bitrate()
                     : Math.min(288_000_000,
                             5_000 + (int) Math.ceil(w * (double) h * settings.framerate()));
-            hdrWriterRef = new HdrVideoWriter(tempPath, w, h, settings.framerate(), bitrate);
+            hdrWriterRef = new HdrVideoWriter(feeSession, tempPath, bitrate);
             return hdrWriterRef;
         }
         /*?}*/
@@ -200,7 +206,6 @@ public class MixinExportJob {
         SceneLinearHdrCaptureState.reset();
         /*? if hdr {*/
         HdrVideoCaptureState.reset();
-        flashbackexportextras_hdrCaptureFrameCount = 0L;
         /*?}*/
 
         ExportJob self = (ExportJob) (Object) this;
@@ -288,25 +293,10 @@ public class MixinExportJob {
         if (target == null) return;
 
         float peak = HdrExportState.getPeakBrightness();
-        long frameId = flashbackexportextras_hdrCaptureFrameCount++;
+        long frameId = hdrWriterRef.reserve();
         GpuExportBackendFactory.get().captureHdr(
                 target, target.width, target.height, peak, frameId);
-        flashbackexportextras$drainHdrFrames();
-
-        // Step 1: Color transform — scRGB-nl → BT.2020 + PQ
-
-        /*?}*/
-    }
-
-    @Unique
-    private void flashbackexportextras$drainHdrFrames() {
-        /*? if hdr {*/
-        while (hdrWriterRef != null) {
-            HdrVideoCaptureState.Frame frame =
-                    HdrVideoCaptureState.poll(hdrWriterRef.getFrameCount());
-            if (frame == null) break;
-            hdrWriterRef.addHdrFrame(frame.frameId, frame.data);
-        }
+        hdrWriterRef.drain();
         /*?}*/
     }
 
@@ -335,16 +325,9 @@ public class MixinExportJob {
     @Unique
     private void flashbackexportextrasFlushGpuReadback() {
         if (feeSession != null) feeSession.drain();
-        if (!isExrMode && !isHdrMode) return;
+        if ((!isExrMode && !isHdrMode) || feeSession.cancelled()) return;
         FlashbackExportExtras.LOGGER.info("Export GPU flush started: exr={}, hdr={}", isExrMode, isHdrMode);
         GpuExportBackendFactory.get().flush();
-        /*? if hdr {*/
-        if (isHdrMode) {
-            flashbackexportextras$drainHdrFrames();
-            long written = hdrWriterRef == null ? 0L : hdrWriterRef.getFrameCount();
-            HdrVideoCaptureState.verifyComplete(flashbackexportextras_hdrCaptureFrameCount, written);
-        }
-        /*?}*/
         FlashbackExportExtras.LOGGER.info("Export GPU flush completed");
     }
 
@@ -358,39 +341,6 @@ public class MixinExportJob {
                 DepthCaptureState.keyframeTargetFov);
     }
 
-    // === Redirect VideoWriter.encode ===
-
-    /*? if >=26.1 {*/
-    /*@Redirect(method = "submitDownloadedFrames",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/moulberry/flashback/exporting/VideoWriter;encode(Lcom/moulberry/flashback/exporting/ImageFrame;)V"),
-            remap = false)
-    private void onVideoEncode(VideoWriter videoWriter, ImageFrame frame) {
-        if (isHdrMode) {
-            // HDR frames arrive through the asynchronous GPU readback stream;
-            // release Flashback's normal SDR frame immediately.
-            frame.close();
-        } else {
-            videoWriter.encode(frame);
-        }
-    }
-    *//*?}*/
-
-    //? if <26.1 {
-    @Redirect(method = "submitDownloadedFrames",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/moulberry/flashback/exporting/VideoWriter;encode(Lcom/mojang/blaze3d/platform/NativeImage;Ljava/nio/FloatBuffer;)V"),
-            remap = false)
-    private void onVideoEncode(VideoWriter videoWriter, NativeImage image, FloatBuffer audioBuffer) {
-        if (isHdrMode) {
-            // Normal pipeline's NativeImage is unused in HDR mode.
-            image.close();
-        } else {
-            videoWriter.encode(image, audioBuffer);
-        }
-    }
-    //?}
-
     // === Export session finalization ===
 
     @WrapMethod(method = "run", remap = false)
@@ -399,6 +349,9 @@ public class MixinExportJob {
         try {
             original.call();
             completed = feeSession != null && feeSession.state() == ExportSession.State.DRAINING;
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            if (feeSession == null || !feeSession.cancelled()) throw cancelled;
+            ExportJobQueue.drainingQueue = false;
         } finally {
             flashbackexportextras$finishExportSession(completed);
         }
@@ -410,6 +363,7 @@ public class MixinExportJob {
             remap = false)
     private Path flashbackexportextras$publish(Path from, Path to, java.nio.file.CopyOption[] options,
                                                Operation<Path> original) {
+        if (isHdrMode && feeSession.cancelled()) return to;
         boolean published = false;
         try {
             Path result = original.call(from, to, options);
@@ -425,6 +379,7 @@ public class MixinExportJob {
         if (!flashbackexportextras_sessionActive) return;
         FlashbackExportExtras.LOGGER.info("Export session cleanup started: completed={}", completed);
         if (!completed) feeSession.fail();
+        if (feeSession.cancelled()) ExportJobQueue.drainingQueue = false;
         RuntimeException cameraExportFailure = null;
         if (completed && cameraExporter != null && writtenFrames > 0) {
             try {
@@ -452,7 +407,6 @@ public class MixinExportJob {
         flashbackexportextras$cleanupStep("HDR10 frame state", () -> {
             /*? if hdr {*/
             HdrVideoCaptureState.reset();
-            flashbackexportextras_hdrCaptureFrameCount = 0L;
             /*?}*/
         });
         flashbackexportextras$cleanupStep("GPU backend", GpuExportBackendFactory::reset);

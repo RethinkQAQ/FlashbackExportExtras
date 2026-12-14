@@ -210,6 +210,9 @@ public class MixinStartExportWindow {
             }
 
             if (FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.HDR10) {
+                if (FlashbackExportBridge.unsupportedHdr(config)) {
+                    ImGui.textWrapped(I18n.get("flashbackexportextras.hdr_options"));
+                }
                 // Peak brightness slider
                 int[] peak = {FlashbackExportExtrasConfig.INSTANCE.hdrPeakBrightness};
                 if (ImGui.sliderInt(I18n.get("flashbackexportextras.hdr_peak_brightness"), peak, 500, 4000)) {

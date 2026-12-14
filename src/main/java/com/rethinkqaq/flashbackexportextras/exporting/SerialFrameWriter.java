@@ -84,6 +84,7 @@ public final class SerialFrameWriter<T> implements AutoCloseable {
     public void waitStep(long start) {
         check();
         pump.run();
+        check();
         if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(120))
             throw new IllegalStateException("Output worker stalled");
         java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);

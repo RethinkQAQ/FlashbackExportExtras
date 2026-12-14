@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import org.lwjgl.glfw.GLFW;
+import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 
 /** Associate by identity, even for two identical jobs. Removed queue entries can be collected. */
 public final class FlashbackExportBridge {
@@ -52,6 +54,10 @@ public final class FlashbackExportBridge {
         if (!choosing.compareAndSet(false, true)) return CompletableFuture.completedFuture(null);
         try {
             var prefs = FlashbackExportExtrasConfig.INSTANCE;
+            if (prefs.getExportMode() == ExportMode.HDR10 && HdrExportState.isAvailable() && unsupportedHdr(config)) {
+                choosing.set(false);
+                return CompletableFuture.completedFuture(null);
+            }
             String name = prefs.exrOutputName == null ? "" : prefs.exrOutputName.trim();
             if (name.isEmpty()) name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'_HH_mm"));
             name = name.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -113,6 +119,25 @@ public final class FlashbackExportBridge {
         });
     }
 
+    /** Keep the cancel key and pending readbacks responsive under disk backpressure. */
+    public static Runnable waitPump(ExportSession session) {
+        return new Runnable() {
+            private long pressed;
+            @Override public void run() {
+                GLFW.glfwPollEvents();
+                GpuExportBackendFactory.endFrameOnRenderThread();
+                long window = GLFW.glfwGetCurrentContext();
+                if (window == 0L || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_ESCAPE) != GLFW.GLFW_PRESS) {
+                    pressed = 0;
+                    return;
+                }
+                long now = System.nanoTime();
+                if (pressed == 0) pressed = now;
+                if (now - pressed >= 3_000_000_000L) session.cancel();
+            }
+        };
+    }
+
     public static ProjectionData projection() {
         var matrix = com.moulberry.flashback.editor.ui.ReplayUI.lastProjectionMatrix;
         if (matrix == null) throw new IllegalStateException("Missing world projection");
@@ -124,6 +149,14 @@ public final class FlashbackExportBridge {
         boolean zeroToOne = false;
         //?}
         return new ProjectionData(matrix.m22(), matrix.m23(), matrix.m32(), matrix.m33(), zeroToOne);
+    }
+
+    public static boolean unsupportedHdr(FlashbackConfigV1 config) {
+        var input = config.internalExport;
+        //? if >=26.1 {
+        /*if (input.depthMap || panorama(config) || input.container.isImageSequence()) return true;
+        *///?}
+        return input.ssaa || input.container == VideoContainer.PNG_SEQUENCE;
     }
 
     public static boolean panorama(FlashbackConfigV1 config) {

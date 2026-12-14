@@ -1,4 +1,5 @@
 {
+  "flashbackexportextras.hdr_options": "Select a single-view video and disable SSAA and native depth before HDR10 export.",
   "flashbackexportextras.transparent": "Transparent background",
   "flashbackexportextras.disable_sky": "Disable sky rendering in the replay to export transparency.",
   "flashbackexportextras.alpha_note": "Uses framebuffer alpha. Shader packs may replace coverage with other data.",

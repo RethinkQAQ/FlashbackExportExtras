@@ -1,4 +1,5 @@
 {
+  "flashbackexportextras.hdr_options": "请使用单视角视频格式，并关闭 SSAA 和原生深度图后再导出 HDR10。",
   "flashbackexportextras.transparent": "导出透明背景",
   "flashbackexportextras.disable_sky": "请先在回放中关闭天空渲染。",
   "flashbackexportextras.alpha_note": "保留画面中的透明度。部分光影包会将 Alpha 用于其他用途，可能无法正确导出透明度。",

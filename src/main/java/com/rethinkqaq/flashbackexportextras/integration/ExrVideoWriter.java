@@ -8,7 +8,6 @@ import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.Consumer;
-import org.lwjgl.glfw.GLFW;
 
 /** Converts upstream frames into owned data. Only the render thread touches the coordinator. */
 public final class ExrVideoWriter implements VideoWriter {
@@ -32,10 +31,7 @@ public final class ExrVideoWriter implements VideoWriter {
         output = new SerialFrameWriter<>("flashbackexportextras-exr-writer", pool.capacity(),
                 () -> new MultiLayerExrWriter(request.output(), request.width(), request.height(),
                         request.options().linearDepth(), linear, request.options().transparent(), request.options().compression()),
-                ExportFrame::close, () -> {
-                    GLFW.glfwPollEvents();
-                    GpuExportBackendFactory.endFrameOnRenderThread();
-                }, session::cancelled);
+                ExportFrame::close, FlashbackExportBridge.waitPump(session), session::cancelled);
     }
 
     public FrameBufferPool pool() { return pool; }
