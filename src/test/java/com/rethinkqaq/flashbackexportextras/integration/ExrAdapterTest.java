@@ -71,16 +71,16 @@ class ExrAdapterTest {
             }
 
             var polls = new java.util.concurrent.atomic.AtomicInteger();
-            writer.beforeCapture(() -> {
-                if (polls.getAndIncrement() != 0) return;
+            writer.waitForCapacity(() -> {
+                if (polls.getAndIncrement() != 2) return;
                 int index = 0;
                 var image = new com.moulberry.flashback.exporting.ImageFrame(3, 2,
                         com.moulberry.flashback.exporting.ImageFrame.Format.RGBA_U8, true);
                 callbacks.get(index).accept(image);
                 writer.encode(image);
-            }, () -> {});
+            }, 4, 5_000_000_000L);
 
-            assertTrue(polls.get() > 0, "backpressure should poll completed colors");
+            assertTrue(polls.get() >= 3, "backpressure should poll completed colors");
 
             for (int index = 1; index < 4; index++) {
                 var image = new com.moulberry.flashback.exporting.ImageFrame(3, 2,
@@ -93,6 +93,60 @@ class ExrAdapterTest {
         } finally {
             DepthCaptureState.reset();
         }
+    }
+
+    @Test @org.junit.jupiter.api.Timeout(10)
+    void oneSlotWaitsForDelayedDepthAndReleasesEachFrame() throws Exception {
+        var session = newSession();
+        var pending = new AtomicReference<DepthCaptureState.DepthFrame>();
+        try (var writer = new ExrVideoWriter(session, false, () -> {
+            var depth = pending.getAndSet(null);
+            if (depth != null) DepthCaptureState.submit(depth);
+        })) {
+            DepthCaptureState.begin(writer.pool());
+            for (int i = 0; i < 5; i++) {
+                var callback = new AtomicReference<Consumer<Object>>();
+                long id = DepthCaptureState.reserveExportFrameId();
+                DepthCaptureState.markCaptureSubmitted(id);
+                writer.capture(id, callback::set, new ExportFrame.Camera(i,0,0,0,0,70));
+                var image = new com.moulberry.flashback.exporting.ImageFrame(3, 2,
+                        com.moulberry.flashback.exporting.ImageFrame.Format.RGBA_U8, true);
+                callback.get().accept(image);
+                writer.encode(image);
+                pending.set(new DepthCaptureState.DepthFrame(id, writer.pool().acquire(),
+                        new ProjectionData(-1,0,0,1,true), DepthCaptureState.Encoding.STANDARD_NDC, "test"));
+                writer.waitForCapacity(() -> {}, 1, 5_000_000_000L);
+                assertTrue(Files.exists(dir.resolve("%04d.exr".formatted(i))));
+            }
+            writer.finish(ignored -> {});
+            assertEquals(5, writerOutputCount(dir));
+        } finally {
+            DepthCaptureState.reset();
+        }
+    }
+
+    @Test @org.junit.jupiter.api.Timeout(5)
+    void stalledReadbackReportsMissingFrameAndAllowsCancellation() {
+        var session = newSession();
+        try (var writer = new ExrVideoWriter(session, false, session::cancel)) {
+            DepthCaptureState.begin(writer.pool());
+            writer.capture(0, ignored -> {}, new ExportFrame.Camera(0,0,0,0,0,70));
+            var error = assertThrows(IllegalStateException.class, () -> writer.waitForCapacity(() -> {}, 1, 0));
+            assertTrue(error.getMessage().contains("GPU readback stalled at frame 0"));
+            assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> writer.waitForCapacity(() -> {}, 1, 5_000_000_000L));
+            assertTrue(session.cancelled());
+        } finally {
+            DepthCaptureState.reset();
+        }
+    }
+
+    private ExportSession newSession() {
+        var options = new ExportRequest.Options(ExportMode.EXR, "shot", ExrCompression.NONE,
+                true, false, true, 1000, 203, false, CameraPathExporter.Format.GLB, false);
+        var session = new ExportSession(new ExportRequest(dir, 3, 2, 24, 0, 4, options));
+        session.start();
+        return session;
     }
     *///?}
 

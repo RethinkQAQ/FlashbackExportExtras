@@ -8,6 +8,7 @@ import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.Consumer;
+import java.util.concurrent.TimeUnit;
 
 /** Converts upstream frames into owned data. Only the render thread touches the coordinator. */
 public final class ExrVideoWriter implements VideoWriter {
@@ -44,42 +45,58 @@ public final class ExrVideoWriter implements VideoWriter {
     public FrameBufferPool pool() { return pool; }
 
     public void beforeCapture(Runnable drainDownloads) {
-        beforeCapture(drainDownloads, () -> GpuExportBackendFactory.get().flush());
-    }
-
-    void beforeCapture(Runnable drainDownloads, Runnable flushGpu) {
         output.check();
         drain();
-        if (frames.captured() - output.written() >= pool.capacity()) {
-            flushGpu.run();
-            drain();
-            //? if >=26.1 {
-            long waitStart = System.nanoTime();
-            boolean waited = false;
-            while (frames.captured() - output.written() >= pool.capacity()) {
-                output.waitStep(waitStart);
-                // 26.x Flashback's draining path renders a separate "Capturing..." screen.
-                // Poll completed downloads without entering that finalization UI.
-                if (!linear) drainDownloads.run();
-                drain();
-                waited = true;
-            }
-            if (waited) {
-                long elapsed = System.nanoTime() - waitStart;
-                backpressureWaitCount++;
-                backpressureWaitNanos += elapsed;
-                backpressureWaitMaxNanos = Math.max(backpressureWaitMaxNanos, elapsed);
-            }
-            //?} else {
-            if (!linear && frames.captured() != frames.submitted()) drainDownloads.run();
-            drain();
-            if (frames.captured() != frames.submitted())
-                throw new IllegalStateException("Incomplete readback at frame " + frames.submitted());
-            long start = System.nanoTime();
-            while (frames.captured() - output.written() >= pool.capacity()) output.waitStep(start);
+        if (frames.captured() - output.written() < pool.capacity()) return;
+        //? if >=26.1 {
+        /*if (!linear) {
+            // 26.2+ submits the encoder in Flashback's normal frame completion.
+            //? if <26.2 {
+            org.lwjgl.opengl.GL11.glFlush();
             //?}
+            waitForCapacity(drainDownloads, pool.capacity(), TimeUnit.SECONDS.toNanos(120));
+            return;
+        }
+        *///?}
+        GpuExportBackendFactory.get().flush();
+        drain();
+        if (!linear && frames.captured() != frames.submitted()) drainDownloads.run();
+        drain();
+        if (frames.captured() != frames.submitted())
+            throw new IllegalStateException("Incomplete readback at frame " + frames.submitted());
+        long start = System.nanoTime();
+        while (frames.captured() - output.written() >= pool.capacity()) output.waitStep(start);
+    }
+
+    //? if >=26.1 {
+    /*void waitForCapacity(Runnable pollDownloads, int capacity, long readbackTimeout) {
+        long start = System.nanoTime();
+        try {
+            while (frames.captured() - output.written() >= capacity) {
+                output.check();
+                if (frames.submitted() < frames.captured()) {
+                    // Flashback polls fenced color callbacks without presenting its drain screen.
+                    pollDownloads.run();
+                    drain();
+                }
+                long written = output.written();
+                if (frames.captured() - written < capacity) break;
+                if (frames.submitted() == written && System.nanoTime() - start >= readbackTimeout) {
+                    throw new IllegalStateException("GPU readback stalled at frame " + written
+                            + ": colorReady=" + frames.ready() + ", depthReady=" + (DepthCaptureState.peek(written) != null)
+                            + ", captured=" + frames.captured() + ", submitted=" + frames.submitted() + ", written=" + written);
+                }
+                output.waitStep(start);
+            }
+            output.check();
+        } finally {
+            long elapsed = System.nanoTime() - start;
+            backpressureWaitCount++;
+            backpressureWaitNanos += elapsed;
+            backpressureWaitMaxNanos = Math.max(backpressureWaitMaxNanos, elapsed);
         }
     }
+    *///?}
 
     public void capture(long id, DownloadTag target, ExportFrame.Camera camera) {
         frames.capture(id);
