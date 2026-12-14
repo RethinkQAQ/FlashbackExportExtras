@@ -22,7 +22,10 @@
 package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-/*? if >=1.21.5 {*/
+/*? if renderpearl {*/
+/*import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+*//*?} elif >=1.21.5 {*/
 /*import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -45,7 +48,16 @@ public class MixinGameRenderer {
     @Unique
     private boolean flashbackexportextras_cameraCaptureFailedLogged;
 
-    /*? if >=26.2 {*/
+    /*? if renderpearl {*/
+    /*@Redirect(method = "renderLevel",
+            at = @At(value = "INVOKE",
+                    target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;clearDepthTexture(Lcom/mojang/renderpearl/api/textures/GpuTexture;D)V"),
+            remap = false)
+    private void flashbackexportextras$redirectClearDepthTexture(CommandEncoder encoder, GpuTexture texture, double depth) {
+        flashbackexportextras$capturePendingDepthBeforeClear(encoder);
+        encoder.clearDepthTexture(texture, depth);
+    }
+    *//*?} elif >=26.2 {*/
     /*@Redirect(method = "renderLevel",
             at = @At(value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"),
@@ -100,7 +112,11 @@ public class MixinGameRenderer {
 
     @Inject(method = "render",
             at = @At(value = "INVOKE",
+                    /*? if renderpearl {*/
+                    /*target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V",
+                    *//*?} else {*/
                     target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V",
+                    /*?}*/
                     shift = At.Shift.AFTER),
             remap = false)
     private void flashbackexportextras$captureCamera(CallbackInfo ci) {
@@ -148,7 +164,11 @@ public class MixinGameRenderer {
         *//*?} else {*/
         RenderTarget target = mc.getMainRenderTarget();
         /*?}*/
+        /*? if renderpearl {*/
+        /*if (target == null || !target.hasDepth()) {
+        *//*?} else {*/
         if (target == null || !target.useDepth) {
+        /*?}*/
             DepthCaptureState.failPendingCapture(
                     new IllegalStateException("Main render target has no depth attachment"));
             throw new IllegalStateException("Cannot capture depth for export frame " + frameId);

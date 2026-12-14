@@ -23,7 +23,7 @@ package com.rethinkqaq.flashbackexportextras.gpu;
 
 import com.rethinkqaq.flashbackexportextras.exporting.ProjectionData;
 
-//? if >=26.1 {
+//? if >=26.1 && <26.3 {
 
 /*
 

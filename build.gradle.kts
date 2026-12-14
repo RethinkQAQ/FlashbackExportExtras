@@ -166,6 +166,7 @@ if (minecraftCompatibility != null) {
         "flashback" to (findProperty("req.flashback") as String)
     )
     val mixinResourceProperties = mapOf(
+        "dialogAccessor" to (if (sc.current.parsed >= "26.3") "SdlEventHandlerAccessor" else "AsyncFileDialogsAccessor"),
         "java" to "JAVA_${requiredJava.majorVersion}"
     )
 
@@ -177,8 +178,6 @@ if (minecraftCompatibility != null) {
             expand(resourceProperties)
         }
 
-        // The mixin list is fixed; only the Java compatibility placeholder is
-        // version-dependent.
         filesMatching("*.mixins.json") {
             expand(mixinResourceProperties)
         }

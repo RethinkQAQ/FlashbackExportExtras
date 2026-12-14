@@ -4,7 +4,15 @@ package com.rethinkqaq.flashbackexportextras.integration;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.combo_options.VideoContainer;
 import com.moulberry.flashback.configuration.FlashbackConfigV1;
+//? if sdl {
+/*import com.moulberry.flashback.utils.AsyncFileDialogs;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.rethinkqaq.flashbackexportextras.mixins.SdlEventHandlerAccessor;
+*///?} else {
 import com.moulberry.flashback.exporting.AsyncFileDialogs;
+import org.lwjgl.glfw.GLFW;
+//?}
 import com.moulberry.flashback.exporting.ExportSettings;
 import com.moulberry.flashback.state.EditorStateManager;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtras;
@@ -20,7 +28,6 @@ import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
-import org.lwjgl.glfw.GLFW;
 import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 
 /** Associate by identity, even for two identical jobs. Removed queue entries can be collected. */
@@ -124,18 +131,22 @@ public final class FlashbackExportBridge {
         return new Runnable() {
             private long pressed;
             @Override public void run() {
+                //? if sdl {
+                /*var client = (SdlEventHandlerAccessor) Minecraft.getInstance();
+                RenderSystem.pollEvents(client.flashbackexportextras$events());
+                boolean escape = InputConstants.isKeyDown(InputConstants.KEY_ESCAPE);
+                *///?} else {
                 //? if >=26.1 {
                 /*com.mojang.blaze3d.systems.RenderSystem.pollEvents();
+                long window = Minecraft.getInstance().getWindow().handle();
                 *///?} else {
                 GLFW.glfwPollEvents();
-                //?}
-                GpuExportBackendFactory.endFrameOnRenderThread();
-                //? if >=26.1 {
-                /*long window = Minecraft.getInstance().getWindow().handle();
-                *///?} else {
                 long window = GLFW.glfwGetCurrentContext();
                 //?}
-                if (window == 0L || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_ESCAPE) != GLFW.GLFW_PRESS) {
+                boolean escape = window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_ESCAPE) == GLFW.GLFW_PRESS;
+                //?}
+                GpuExportBackendFactory.endFrameOnRenderThread();
+                if (!escape) {
                     pressed = 0;
                     return;
                 }

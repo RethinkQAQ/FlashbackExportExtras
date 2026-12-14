@@ -10,7 +10,7 @@
     "MixinGlCommandEncoderDepthCopy",
     "MixinIrisRenderingPipeline",
     "MixinIrisGlDevicePipelineBypass",
-    "AsyncFileDialogsAccessor",
+    "${dialogAccessor}",
     "MixinMinecraftShutdown",
     "MixinStartExportWindow",
     "MixinFOVKeyframe"
