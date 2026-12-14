@@ -31,6 +31,7 @@ import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
 import com.rethinkqaq.flashbackexportextras.integration.DownloadTag;
 import com.rethinkqaq.flashbackexportextras.integration.ExrVideoWriter;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExportMode;
@@ -69,15 +70,16 @@ public class MixinExportJob {
     //?}
     private void flashbackexportextras$observeCancel(CallbackInfoReturnable<Boolean> result) {
         if (feeSession != null && Boolean.TRUE.equals(result.getReturnValue())) feeSession.cancel();
+        if (feeFramePending) {
+            flashbackexportextras$recordCameraFrame();
+            feeFramePending = false;
+        }
     }
 
     @Shadow
     private ExportSettings settings;
 
-    @Shadow
-    private void doExport(VideoWriter videoWriter, SaveableFramebufferQueue downloader) {
-        throw new AssertionError("Mixin shadow");
-    }
+    @Unique private boolean feeFramePending;
 
     @Unique
     private CameraPathExporter cameraExporter;
@@ -238,6 +240,7 @@ public class MixinExportJob {
             SaveableFramebufferQueue downloader) {
         if (isExrMode) feeExr.beforeCapture(() -> submitDownloadedFrames(feeExr, downloader, true));
         SaveableFramebuffer framebuffer = downloader.take();
+        feeFramePending = cameraExporter != null;
         if (isExrMode) {
             long frameId = DepthCaptureState.reserveExportFrameId();
             FlashbackExportExtras.LOGGER.debug("Reserved depth capture frame {}", frameId);
@@ -275,7 +278,6 @@ public class MixinExportJob {
         if (isExrMode) {
             flashbackexportextras_nextDepthColorFrameId++;
         }
-        flashbackexportextras$recordCameraFrame();
     }
 
     /** HDR capture shares the depth redirect so the two injectors cannot consume the same invocation. */
@@ -346,7 +348,7 @@ public class MixinExportJob {
         FlashbackExportExtras.LOGGER.info("Export GPU flush completed");
     }
 
-    // === Camera capture: called immediately AFTER startDownload ===
+    // Sample once per output, including upstream depth-only exports.
 
     @Unique
     private void flashbackexportextras$recordCameraFrame() {
@@ -391,18 +393,30 @@ public class MixinExportJob {
 
     // === Export session finalization ===
 
-    @Redirect(method = "run",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/moulberry/flashback/exporting/ExportJob;doExport(Lcom/moulberry/flashback/exporting/VideoWriter;Lcom/moulberry/flashback/exporting/SaveableFramebufferQueue;)V"),
-            remap = false)
-    private void flashbackexportextras$runExportSession(ExportJob instance, VideoWriter videoWriter,
-                                                SaveableFramebufferQueue downloader) {
+    @WrapMethod(method = "run", remap = false)
+    private void flashbackexportextras$runExportSession(Operation<Void> original) {
         boolean completed = false;
         try {
-            doExport(videoWriter, downloader);
-            completed = feeSession != null && !feeSession.cancelled();
+            original.call();
+            completed = feeSession != null && feeSession.state() == ExportSession.State.DRAINING;
         } finally {
             flashbackexportextras$finishExportSession(completed);
+        }
+    }
+
+    // Flashback catches a failed move and reports the temporary location instead.
+    @WrapOperation(method = "run", at = @At(value = "INVOKE",
+            target = "Ljava/nio/file/Files;move(Ljava/nio/file/Path;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)Ljava/nio/file/Path;"),
+            remap = false)
+    private Path flashbackexportextras$publish(Path from, Path to, java.nio.file.CopyOption[] options,
+                                               Operation<Path> original) {
+        boolean published = false;
+        try {
+            Path result = original.call(from, to, options);
+            published = true;
+            return result;
+        } finally {
+            if (!published && feeSession != null) feeSession.fail();
         }
     }
 
@@ -412,17 +426,14 @@ public class MixinExportJob {
         FlashbackExportExtras.LOGGER.info("Export session cleanup started: completed={}", completed);
         if (!completed) feeSession.fail();
         RuntimeException cameraExportFailure = null;
-        if (completed && cameraExporter != null && cameraExporter.getFrameCount() > 0) {
+        if (completed && cameraExporter != null && writtenFrames > 0) {
             try {
-                Path videoPath = settings.output();
-                String videoName = videoPath.getFileName().toString();
-                int dot = videoName.lastIndexOf('.');
-                String base = dot > 0 ? videoName.substring(0, dot) : videoName;
-                CameraPathExporter.Format cameraFormat = feeSession.request.options().format();
-                Path cameraPath = isExrMode
-                        ? videoPath.resolve(cameraFormat.fileName())
-                        : videoPath.resolveSibling(base + "_" + cameraFormat.fileStem() + "." + cameraFormat.extension());
-                cameraExporter.finish(cameraPath, cameraFormat);
+                if (cameraExporter.getFrameCount() != writtenFrames)
+                    throw new IOException("Camera samples " + cameraExporter.getFrameCount() + " != " + writtenFrames);
+                Path output = feeSession.request.output();
+                var cameraFormat = feeSession.request.options().format();
+                Path cameraPath = cameraExporter.finish(CameraPathExporter.sibling(
+                        output, isExrMode || java.nio.file.Files.isDirectory(output), cameraFormat), cameraFormat);
                 FlashbackExportExtras.LOGGER.info("Camera path ({}) : {} frames → {}", cameraFormat,
                         cameraExporter.getFrameCount(), cameraPath);
             } catch (Exception e) {

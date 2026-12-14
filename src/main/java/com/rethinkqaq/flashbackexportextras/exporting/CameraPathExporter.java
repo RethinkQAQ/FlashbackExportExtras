@@ -30,9 +30,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -51,27 +50,10 @@ public class CameraPathExporter {
      * GLB remains the default so existing configuration files retain their output.
      */
     public enum Format {
-        GLB("camera", "glb"),
-        USDA("camera", "usda"),
-        JSON("camera", "json"),
-        AFTER_EFFECTS_JSX("camera", "jsx"),
-        FUSION_LUA("camera_fusion", "lua");
+        GLB("glb"), USDA("usda"), JSON("json"), AFTER_EFFECTS_JSX("jsx"), FUSION_LUA("lua");
 
-        private final String fileStem;
         private final String extension;
-
-        Format(String fileStem, String extension) {
-            this.fileStem = fileStem;
-            this.extension = extension;
-        }
-
-        public String fileStem() {
-            return fileStem;
-        }
-
-        public String fileName() {
-            return fileStem + "." + extension;
-        }
+        Format(String extension) { this.extension = extension; }
 
         public String extension() {
             return extension;
@@ -278,18 +260,42 @@ public class CameraPathExporter {
         }
     }
 
-    /**
-     * Writes the sampled path through a sibling temporary file, then publishes
-     * it atomically where the file system supports atomic moves.
-     */
-    public void finish(Path outputPath, Format format) throws IOException {
-        if (frameCount == 0) return;
+    public static Path sibling(Path output, boolean directory, Format format) {
+        String name = output.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (!directory && dot > 0) name = name.substring(0, dot);
+        return output.resolveSibling(name + "." + format.extension());
+    }
+
+    /** A hard link publishes complete data atomically without replacing a concurrent winner. */
+    private static Path publish(Path temp, Path target) throws IOException {
+        String name = target.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        for (int n = 1; ; n++) {
+            Path candidate = n == 1 ? target : target.resolveSibling(
+                    name.substring(0, dot) + "_" + n + name.substring(dot));
+            try {
+                try {
+                    return Files.createLink(candidate, temp);
+                } catch (FileAlreadyExistsException occupied) {
+                    continue;
+                } catch (UnsupportedOperationException | IOException unsupported) {
+                    // Same-directory move without REPLACE_EXISTING for filesystems without links.
+                    return Files.move(temp, candidate);
+                }
+            } catch (FileAlreadyExistsException occupied) {
+                // Another task just published this name.
+            }
+        }
+    }
+
+    public Path finish(Path outputPath, Format format) throws IOException {
+        if (frameCount == 0) return null;
         Format resolvedFormat = format == null ? Format.GLB : format;
         Path absoluteOutput = outputPath.toAbsolutePath().normalize();
         createOutputDirectory(absoluteOutput);
         Path temporary = Files.createTempFile(absoluteOutput.getParent(),
                 "." + absoluteOutput.getFileName() + ".", ".tmp");
-        boolean published = false;
         try {
             switch (resolvedFormat) {
                 case GLB -> writeGlb(temporary);
@@ -298,15 +304,9 @@ public class CameraPathExporter {
                 case AFTER_EFFECTS_JSX -> writeAfterEffectsJsx(temporary);
                 case FUSION_LUA -> writeFusionLua(temporary);
             }
-            try {
-                Files.move(temporary, absoluteOutput, StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(temporary, absoluteOutput, StandardCopyOption.REPLACE_EXISTING);
-            }
-            published = true;
+            return publish(temporary, absoluteOutput);
         } finally {
-            if (!published) Files.deleteIfExists(temporary);
+            Files.deleteIfExists(temporary);
         }
     }
 
