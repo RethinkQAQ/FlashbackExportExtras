@@ -75,7 +75,7 @@ public class MixinStartExportWindow {
         exrOutputNameInitialized = false;
     }
 
-    /** Trace the asynchronous folder/file selection before an ExportJob exists. */
+    /** Draw only the controls relevant to the selected output. */
     @Inject(method = "renderVideoOptions", at = @At("HEAD"), remap = false, cancellable = true)
     private static void addFormatSelector(EditorState editorState, FlashbackConfigV1 config,
                                            CallbackInfo ci) {
@@ -123,6 +123,17 @@ public class MixinStartExportWindow {
             if (ImGui.isItemHovered()) {
                 ImGui.setTooltip(I18n.get("flashbackexportextras.exr_output_name_tooltip"));
             }
+
+            boolean sky = editorState == null || editorState.replayVisuals.renderSky;
+            var prefs = FlashbackExportExtrasConfig.INSTANCE;
+            if (sky) ImGui.beginDisabled();
+            if (ImGui.checkbox(I18n.get("flashbackexportextras.transparent"), !sky && prefs.exrTransparentBackground)) {
+                prefs.exrTransparentBackground = !prefs.exrTransparentBackground;
+                FlashbackExportExtrasConfig.save();
+            }
+            if (sky) ImGui.endDisabled();
+            if (sky || prefs.exrTransparentBackground)
+                ImGui.textWrapped(I18n.get(sky ? "flashbackexportextras.disable_sky" : "flashbackexportextras.alpha_note"));
 
             // Depth linearization option
             boolean lin = FlashbackExportExtrasConfig.INSTANCE.depthLinearizeWorldSpace;

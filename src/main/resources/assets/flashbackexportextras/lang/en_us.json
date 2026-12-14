@@ -1,4 +1,7 @@
 {
+  "flashbackexportextras.transparent": "Transparent background",
+  "flashbackexportextras.disable_sky": "Disable sky rendering in the replay to export transparency.",
+  "flashbackexportextras.alpha_note": "Uses framebuffer alpha. Shader packs may replace coverage with other data.",
   "flashbackexportextras.exr_panorama": "Multilayer EXR requires perspective or orthographic projection.",
   "flashbackexportextras.export_format": "Output Format",
   "flashbackexportextras.format_video": "Video",

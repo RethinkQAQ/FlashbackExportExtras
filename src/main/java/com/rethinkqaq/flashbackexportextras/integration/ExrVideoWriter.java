@@ -31,7 +31,7 @@ public final class ExrVideoWriter implements VideoWriter {
         frames = new FrameCoordinator<>(pool.capacity(), ExportFrame.Color::close);
         output = new SerialFrameWriter<>("flashbackexportextras-exr-writer", pool.capacity(),
                 () -> new MultiLayerExrWriter(request.output(), request.width(), request.height(),
-                        request.options().linearDepth(), linear, request.options().compression()),
+                        request.options().linearDepth(), linear, request.options().transparent(), request.options().compression()),
                 ExportFrame::close, () -> {
                     GLFW.glfwPollEvents();
                     GpuExportBackendFactory.endFrameOnRenderThread();

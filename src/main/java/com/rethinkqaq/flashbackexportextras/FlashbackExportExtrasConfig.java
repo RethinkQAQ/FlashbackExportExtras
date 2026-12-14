@@ -52,6 +52,9 @@ public class FlashbackExportExtrasConfig {
     /** True = preserve scene-linear Rec.709 HDR color in OpenEXR output. */
     public boolean exrSceneLinearHdr = false;
 
+    /** Preserve background coverage when the replay sky is disabled. */
+    public boolean exrTransparentBackground = false;
+
     /** Lossless EXR compression preset selected by the user. */
     public ExrCompression exrCompression = ExrCompression.ZIP;
 

@@ -57,7 +57,9 @@ public final class FlashbackExportBridge {
             name = name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (name.equals(".") || name.equals("..")) name = "export";
             var options = new ExportRequest.Options(prefs.getExportMode(), name, prefs.getExrCompression(),
-                    prefs.depthLinearizeWorldSpace, prefs.exrSceneLinearHdr, false, prefs.hdrPeakBrightness,
+                    prefs.depthLinearizeWorldSpace, prefs.exrSceneLinearHdr,
+                    prefs.exrTransparentBackground && EditorStateManager.getCurrent() != null
+                            && !EditorStateManager.getCurrent().replayVisuals.renderSky, prefs.hdrPeakBrightness,
                     prefs.exportCameraPath, prefs.getCameraExportFormat(), prefs.cameraPathRelativeOrigin);
             var future = options.mode() == ExportMode.EXR ? exr(job, config, ticks, options) : upstream.get();
             return future.thenApply(settings -> settings == null ? null : register(settings, options))

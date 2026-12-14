@@ -67,7 +67,7 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
     private final int width;
     private final int height;
     private final boolean linearizeDepth;
-    private final boolean sceneLinearHdr;
+    private final boolean sceneLinearHdr, transparent;
     private final int compressionType;
     private int frameCount;
     private boolean closed = false;
@@ -87,12 +87,13 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
     private final List<ByteBuffer> customAttributeBuffers;
 
     public MultiLayerExrWriter(Path outputDir, int width, int height, boolean linearizeDepth,
-                               boolean sceneLinearHdr, ExrCompression compression) throws IOException {
+                               boolean sceneLinearHdr, boolean transparent, ExrCompression compression) throws IOException {
         this.outputDir = outputDir;
         this.width = width;
         this.height = height;
         this.linearizeDepth = linearizeDepth;
         this.sceneLinearHdr = sceneLinearHdr;
+        this.transparent = transparent;
         this.compressionType = switch (compression == null ? ExrCompression.ZIP : compression) {
             case NONE -> TinyEXR.TINYEXR_COMPRESSIONTYPE_NONE;
             case ZIPS -> TinyEXR.TINYEXR_COMPRESSIONTYPE_ZIPS;
@@ -188,8 +189,7 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
             rBuf.put(i, (pixel & 0xFF) * inv255);
             gBuf.put(i, ((pixel >> 8) & 0xFF) * inv255);
             bBuf.put(i, ((pixel >> 16) & 0xFF) * inv255);
-            // Force full opacity: Iris shaders may write non-0xFF alpha for compositing/HDR
-            aBuf.put(i, 1.0f);
+            aBuf.put(i, transparent ? (pixel >>> 24) * inv255 : 1f);
         }
     }
 
@@ -207,7 +207,7 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
             rBuf.put(i, halfToFloat(data.getShort(offset)));
             gBuf.put(i, halfToFloat(data.getShort(offset + 2)));
             bBuf.put(i, halfToFloat(data.getShort(offset + 4)));
-            aBuf.put(i, halfToFloat(data.getShort(offset + 6)));
+            aBuf.put(i, transparent ? Math.clamp(halfToFloat(data.getShort(offset + 6)), 0f, 1f) : 1f);
         }
     }
 

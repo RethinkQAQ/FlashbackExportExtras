@@ -1,4 +1,7 @@
 {
+  "flashbackexportextras.transparent": "导出透明背景",
+  "flashbackexportextras.disable_sky": "请先在回放中关闭天空渲染。",
+  "flashbackexportextras.alpha_note": "保留画面中的透明度。部分光影包会将 Alpha 用于其他用途，可能无法正确导出透明度。",
   "flashbackexportextras.exr_panorama": "多层 EXR 仅支持透视或正交投影。",
   "flashbackexportextras.export_format": "输出格式",
   "flashbackexportextras.format_video": "视频",
