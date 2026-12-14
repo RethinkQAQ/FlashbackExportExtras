@@ -41,8 +41,12 @@ dependencies {
     loomx.applyMojangMappings()
 
 
-    val lwjglVersion = if (sc.current.parsed >= "26.1") "3.4.1" else "3.3.3"
-//    runtimeOnly("org.lwjgl:lwjgl:$lwjglVersion")
+    // Only add TinyEXR, preserving Mojang's own LWJGL core (including 3.4.3-mojang).
+    val lwjglVersion = when {
+        sc.current.parsed >= "26.3" -> "3.4.3"
+        sc.current.parsed >= "26.1" -> "3.4.1"
+        else -> "3.3.3"
+    }
 
     modImplementation("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}")
     val fabricApiVersion = property("deps.fabric_api") as String
@@ -98,9 +102,6 @@ dependencies {
         modImplementation("dev.architectury:architectury-fabric:${property("deps.architectury")}")
     }
 
-    // 26.x ships LWJGL 3.4.1. TinyEXR must use the same binding version as
-    // Minecraft's LWJGL core; mixing 3.3.3 TinyEXR with 3.4.1 core fails at
-    // runtime with EXRHeader.NoSuchFieldError (Unsafe field layout changed).
     val lwjglNatives = when {
         org.gradle.internal.os.OperatingSystem.current().isMacOsX ->
             if (org.gradle.internal.os.OperatingSystem.current().nativePrefix.contains("aarch64")) {
@@ -118,9 +119,8 @@ dependencies {
         "natives-macos-arm64"
     )
 
-    implementation(platform("org.lwjgl:lwjgl-bom:$lwjglVersion"))
-    implementation("org.lwjgl:lwjgl-tinyexr")
-    runtimeOnly("org.lwjgl:lwjgl-tinyexr::$lwjglNatives")
+    implementation("org.lwjgl:lwjgl-tinyexr:$lwjglVersion") { isTransitive = false }
+    runtimeOnly("org.lwjgl:lwjgl-tinyexr:$lwjglVersion:$lwjglNatives") { isTransitive = false }
     include("org.lwjgl:lwjgl-tinyexr:$lwjglVersion")
     lwjglNativeClassifiers.forEach { classifier ->
         include(dependencies.create("org.lwjgl:lwjgl-tinyexr:$lwjglVersion:$classifier"))
