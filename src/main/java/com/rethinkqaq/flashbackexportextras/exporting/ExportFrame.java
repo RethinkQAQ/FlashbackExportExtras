@@ -23,13 +23,16 @@ public record ExportFrame(long id, double timestamp, int width, int height, Colo
             encoding = linear == null ? Encoding.SDR_ABGR8 : Encoding.LINEAR_RGBA16F;
         }
 
-        @Override public void close() {
-            if (released.compareAndSet(false, true)) SceneLinearHdrCaptureState.release(linear);
+        private boolean release() {
+            if (!released.compareAndSet(false, true)) return false;
+            SceneLinearHdrCaptureState.release(linear);
+            return true;
         }
+
+        @Override public void close() { release(); }
     }
 
     @Override public void close() {
-        color.close();
-        pool.release(depth.data);
+        if (color.release()) pool.release(depth.data);
     }
 }

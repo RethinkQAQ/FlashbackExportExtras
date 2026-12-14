@@ -18,6 +18,16 @@
 
 OpenEXR 输出主要用于 Blender、After Effects 等软件进行合成和后期处理。颜色、深度和摄像机路径按照相同的帧编号导出，便于逐帧匹配。
 
+## 多层 EXR 与相机文件
+
+选择「多层 OpenEXR 序列」和输出父目录。名称为 `home` 的序列会写入 `home/0000.exr`、`home/0001.exr` 等文件。每帧包含 `View Layer.Combined`（RGBA，16 位浮点）和 `View Layer.Depth.Z`（32 位浮点）。本模组分别采集颜色和深度，并仅对该任务关闭 SSAA。EXR 支持透视和正交投影，立方体和等距柱状全景请使用 Flashback 原生导出。
+
+- 「导出透明背景」默认关闭，此时 Alpha 为 1。先在回放中关闭天空渲染才能启用。导出时将画面 RGB 视为已预乘 Alpha，SDR 从 sRGB 转成线性颜色，透明度保持线性。场景线性 HDR 跳过 SDR 转换。部分光影包会覆盖 Alpha，每个像素的单个 Z 值无法记录玻璃前后的所有表面。
+- 「线性深度」表示沿相机视轴的深度，单位为方块。关闭后输出近处为 0、远处为 1 的归一化深度。Blender 可分别读取 Combined、Alpha 和 Depth。
+- EXR 由一个后台线程顺序写入。CPU 在途帧预算为 256 MiB，最多四帧，至少允许一帧。GPU 纹理和编码器工作内存另计。
+- `home.mp4` 或序列目录 `home/` 的相机文件位于同级目录，名称为 `home.glb`，也可选择 `.usda`、`.json`、`.jsx` 或 `.lua`。同名相机文件会自动追加 `_2`、`_3` 等序号。请使用新的序列名称以免覆盖已有 EXR 帧。
+- HDR10 需要支持 libx265 的外部 FFmpeg，仅输出视频画面。请选择单视角视频，关闭原生深度图和 SSAA。
+
 ## Flashback 依赖
 
 - Minecraft 1.21–1.21.11：Flashback 0.39.10 或更新的 0.39.x 版本。

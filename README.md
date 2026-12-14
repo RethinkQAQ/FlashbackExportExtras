@@ -18,6 +18,16 @@ English | [中文](README_zh.md)
 
 OpenEXR output is mainly intended for compositing and post-processing in Blender, After Effects, and other software. Color, depth, and camera path data are exported with matching frame numbers for per-frame alignment.
 
+## Multilayer EXR and camera files
+
+Choose **Multilayer OpenEXR** and a parent folder. A sequence named `home` writes `home/0000.exr`, `home/0001.exr` and so on. Each frame contains `View Layer.Combined` (RGBA, 16-bit float) and `View Layer.Depth.Z` (32-bit float). The EXR path captures color and depth separately and disables SSAA for that job. Use a perspective or orthographic view. Cube maps and equirectangular output require the native exporter.
+
+- **Transparent background** defaults to off (alpha 1). Hide the replay sky to enable it. The exporter treats framebuffer RGB as associated with alpha. It converts SDR from sRGB to linear light, leaving coverage linear. Scene-linear HDR bypasses the SDR conversion. Shader packs can overwrite alpha. A single Z value cannot describe every surface behind glass.
+- **Linear depth** gives axial camera depth in blocks. Disable it for normalized depth (near 0, far 1). In Blender use the multilayer image outputs for Combined, Alpha and Depth.
+- One background thread writes EXR files in order. The CPU frame window holds up to four frames within 256 MiB, with a minimum of one. GPU textures and codec scratch space are additional.
+- Camera files use the output name. For `home.mp4` or the `home/` sequence directory, the camera is a sibling named `home.glb` (or `.usda`, `.json`, `.jsx`, `.lua`). Existing camera files are preserved by adding `_2`, `_3`, etc. Use a new sequence name to avoid replacing existing EXR frames.
+- HDR10 uses an external FFmpeg with libx265. Choose a single-view video, disable native depth and SSAA. The HDR10 pipe exports video only.
+
 ## Flashback dependency
 
 - Minecraft 1.21–1.21.11: Flashback 0.39.10 or a newer 0.39.x release.

@@ -30,6 +30,8 @@ public final class FrameBufferPool {
     }
 
     public synchronized void release(FloatBuffer buffer) {
-        if (buffer.capacity() == pixels && free.size() < capacity) free.addLast(buffer);
+        if (buffer.capacity() != pixels || free.size() >= capacity) return;
+        for (FloatBuffer existing : free) if (existing == buffer) return;
+        free.addLast(buffer);
     }
 }

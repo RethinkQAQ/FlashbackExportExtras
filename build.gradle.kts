@@ -194,6 +194,8 @@ tasks.withType<Jar>().configureEach {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // Keep Minecraft's Log4j test output inside the version's build directory.
+    workingDir(layout.buildDirectory.get().asFile)
 }
 
 tasks {

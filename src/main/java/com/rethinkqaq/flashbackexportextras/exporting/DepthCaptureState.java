@@ -163,8 +163,9 @@ public class DepthCaptureState {
         return DEPTH_QUEUE.poll(expectedFrameId);
     }
 
-    public static int queuedFrameCount() {
-        return DEPTH_QUEUE.size();
+    public static void verifyComplete(long submitted) {
+        if (pendingCaptureFrameId != -1L) throw new IllegalStateException("Depth capture still pending");
+        DEPTH_QUEUE.verifyComplete(nextExportFrameId, submitted);
     }
 
     /** Clears all state for a new export. */

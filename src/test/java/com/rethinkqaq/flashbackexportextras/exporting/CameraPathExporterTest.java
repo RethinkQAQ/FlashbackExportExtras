@@ -72,6 +72,33 @@ class CameraPathExporterTest {
         assertTrue(usda.contains("metersPerUnit = 1.0"));
     }
 
+    @Test
+    void siblingNamingAndCollisions() throws Exception {
+        for (var format : CameraPathExporter.Format.values()) {
+            Path expected = directory.resolve("my.home." + format.extension());
+            assertEquals(expected, CameraPathExporter.sibling(directory.resolve("my.home.mp4"), false, format));
+            assertEquals(expected, CameraPathExporter.sibling(directory.resolve("my.home"), true, format));
+            Files.writeString(expected, "existing");
+            var camera = sampleExporter();
+            assertEquals(directory.resolve("my.home_2." + format.extension()), camera.finish(expected, format));
+            assertEquals(directory.resolve("my.home_3." + format.extension()), camera.finish(expected, format));
+            assertEquals("existing", Files.readString(expected));
+        }
+    }
+
+    @Test
+    void concurrentExportsCannotReplaceEachOther() throws Exception {
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var paths = new java.util.HashSet<Path>();
+            var results = new java.util.ArrayList<java.util.concurrent.Future<Path>>();
+            for (int i = 0; i < 8; i++) results.add(executor.submit(() ->
+                    sampleExporter().finish(directory.resolve("home.json"), CameraPathExporter.Format.JSON)));
+            for (var future : results) paths.add(future.get());
+            assertEquals(8, paths.size());
+            assertTrue(paths.contains(directory.resolve("home_8.json")));
+        }
+    }
+
     private static CameraPathExporter sampleExporter() {
         CameraPathExporter exporter = new CameraPathExporter(16.0f / 9.0f, 60.0, true);
         exporter.recordFrame(new Vec3(10.0, 70.0, 20.0), 0.0f, 0.0f, 70.0f);

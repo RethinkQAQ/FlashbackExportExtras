@@ -23,6 +23,10 @@ public final class ExrVideoWriter implements VideoWriter {
     private boolean finished;
 
     public ExrVideoWriter(ExportSession session, boolean linear) {
+        this(session, linear, FlashbackExportBridge.waitPump(session));
+    }
+
+    ExrVideoWriter(ExportSession session, boolean linear, Runnable waitPump) {
         this.session = session;
         this.request = session.request;
         this.linear = linear;
@@ -31,7 +35,7 @@ public final class ExrVideoWriter implements VideoWriter {
         output = new SerialFrameWriter<>("flashbackexportextras-exr-writer", pool.capacity(),
                 () -> new MultiLayerExrWriter(request.output(), request.width(), request.height(),
                         request.options().linearDepth(), linear, request.options().transparent(), request.options().compression()),
-                ExportFrame::close, FlashbackExportBridge.waitPump(session), session::cancelled);
+                ExportFrame::close, waitPump, session::cancelled);
     }
 
     public FrameBufferPool pool() { return pool; }
@@ -41,7 +45,8 @@ public final class ExrVideoWriter implements VideoWriter {
         drain();
         if (frames.captured() - output.written() >= pool.capacity()) {
             GpuExportBackendFactory.get().flush();
-            drainDownloads.run();
+            drain();
+            if (!linear && frames.captured() != frames.submitted()) drainDownloads.run();
             drain();
             if (frames.captured() != frames.submitted())
                 throw new IllegalStateException("Incomplete readback at frame " + frames.submitted());
@@ -123,7 +128,8 @@ public final class ExrVideoWriter implements VideoWriter {
         drain();
         output.finish();
         frames.verify(output.written());
-        if (!downloads.isEmpty() || !cameras.isEmpty() || DepthCaptureState.queuedFrameCount() != 0)
+        DepthCaptureState.verifyComplete(frames.submitted());
+        if (!downloads.isEmpty() || !cameras.isEmpty())
             throw new IllegalStateException("Unmatched EXR data");
         if (linear) SceneLinearHdrCaptureState.verifyComplete(frames.captured(), frames.submitted());
         finished = true;

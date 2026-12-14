@@ -9,7 +9,7 @@ public record ExportRequest(Path output, int width, int height, double fps, int 
                             Options options) {
     public record Options(ExportMode mode, String name, ExrCompression compression,
                           boolean linearDepth, boolean sceneLinear, boolean transparent,
-                          int peakNits, boolean camera, CameraPathExporter.Format format,
+                          int peakNits, int paperWhiteNits, boolean camera, CameraPathExporter.Format format,
                           boolean relative) {}
 
     public ExportRequest {

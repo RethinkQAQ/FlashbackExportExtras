@@ -26,6 +26,7 @@ import com.rethinkqaq.flashbackexportextras.FlashbackExportExtras;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExrCompression;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyexr.EXRChannelInfo;
 import org.lwjgl.util.tinyexr.EXRAttribute;
 import org.lwjgl.util.tinyexr.EXRHeader;
@@ -73,18 +74,18 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
     private boolean closed = false;
 
     // === Pre-allocated pixel buffers (reused every frame) ===
-    private final FloatBuffer rBuf, gBuf, bBuf, aBuf, zBuf;
+    private FloatBuffer rBuf, gBuf, bBuf, aBuf, zBuf;
 
     // === Pre-allocated EXR data structures ===
-    private final EXRHeader header;
-    private final EXRImage image;
-    private final EXRChannelInfo.Buffer channelInfo;
-    private final IntBuffer pixelTypes;
-    private final IntBuffer requestedTypes;
-    private final PointerBuffer imagePtrs;
-    private final List<ByteBuffer> nameBufs;
-    private final EXRAttribute.Buffer customAttributes;
-    private final List<ByteBuffer> customAttributeBuffers;
+    private EXRHeader header;
+    private EXRImage image;
+    private EXRChannelInfo.Buffer channelInfo;
+    private IntBuffer pixelTypes;
+    private IntBuffer requestedTypes;
+    private PointerBuffer imagePtrs;
+    private final List<ByteBuffer> nameBufs = new ArrayList<>(NUM_CHANNELS);
+    private EXRAttribute.Buffer customAttributes;
+    private final List<ByteBuffer> customAttributeBuffers = new ArrayList<>();
 
     public MultiLayerExrWriter(Path outputDir, int width, int height, boolean linearizeDepth,
                                boolean sceneLinearHdr, boolean transparent, ExrCompression compression) throws IOException {
@@ -102,8 +103,15 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         this.frameCount = 0;
         Files.createDirectories(outputDir);
 
-        int pixelCount = width * height;
+        try {
+            allocate(Math.multiplyExact(width, height));
+        } catch (RuntimeException | Error failure) {
+            close();
+            throw failure;
+        }
+    }
 
+    private void allocate(int pixelCount) {
         // --- Pre-allocate pixel buffers (5 × width × height × 4 bytes) ---
         this.rBuf = MemoryUtil.memAllocFloat(pixelCount);
         this.gBuf = MemoryUtil.memAllocFloat(pixelCount);
@@ -118,8 +126,6 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         this.pixelTypes = MemoryUtil.memAllocInt(NUM_CHANNELS);
         this.requestedTypes = MemoryUtil.memAllocInt(NUM_CHANNELS);
         this.imagePtrs = MemoryUtil.memAllocPointer(NUM_CHANNELS);
-        this.nameBufs = new ArrayList<>(NUM_CHANNELS);
-        this.customAttributeBuffers = new ArrayList<>();
 
         // --- Pre-configure immutable channel metadata ---
         for (int i = 0; i < NUM_CHANNELS; i++) {
@@ -130,8 +136,6 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
             // RGBA → HALF output; Depth → FLOAT output (ReplayMod pattern)
             requestedTypes.put(i, (i < 4) ? TinyEXR.TINYEXR_PIXELTYPE_HALF : TinyEXR.TINYEXR_PIXELTYPE_FLOAT);
         }
-        pixelTypes.flip();
-        requestedTypes.flip();
 
         // --- Pre-set image pointer table (native addresses are stable) ---
         // Channel order: A, B, G, R, Z
@@ -140,14 +144,16 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         imagePtrs.put(2, MemoryUtil.memAddress(gBuf));
         imagePtrs.put(3, MemoryUtil.memAddress(rBuf));
         imagePtrs.put(4, MemoryUtil.memAddress(zBuf));
-        imagePtrs.flip();
 
         if (sceneLinearHdr) {
             customAttributes = EXRAttribute.calloc(1);
             ByteBuffer attributeName = MemoryUtil.memUTF8("chromaticities");
+            customAttributeBuffers.add(attributeName);
             ByteBuffer attributeType = MemoryUtil.memUTF8("chromaticities");
+            customAttributeBuffers.add(attributeType);
             ByteBuffer chromaticities = MemoryUtil.memAlloc(8 * Float.BYTES)
                     .order(ByteOrder.LITTLE_ENDIAN);
+            customAttributeBuffers.add(chromaticities);
             // Rec.709/sRGB primaries and D65 white, in OpenEXR chromaticities order.
             chromaticities.putFloat(0.6400f).putFloat(0.3300f);
             chromaticities.putFloat(0.3000f).putFloat(0.6000f);
@@ -157,9 +163,7 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
                     .name(attributeName)
                     .type(attributeType)
                     .value(chromaticities);
-            customAttributeBuffers.add(attributeName);
-            customAttributeBuffers.add(attributeType);
-            customAttributeBuffers.add(chromaticities);
+
         } else {
             customAttributes = null;
         }
@@ -234,7 +238,7 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
      * Reconfigures header/image each call (Init zeros fields; we re-apply).
      */
     private void writeExr(int frameNumber) throws IOException {
-        Path filePath = outputDir.resolve(String.format("%04d.exr", frameNumber));
+        Path filePath = outputDir.resolve(String.format(java.util.Locale.ROOT, "%04d.exr", frameNumber));
 
         // Reset header/image to zero (InitEXR does memset), then re-apply config
         TinyEXR.InitEXRHeader(header);
@@ -257,15 +261,16 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         image.images(imagePtrs);
 
         Path temporary = Files.createTempFile(outputDir, ".frame-", ".tmp");
-        ByteBuffer pathBuf = MemoryUtil.memUTF8(temporary.toAbsolutePath().toString());
-        PointerBuffer err = MemoryUtil.memCallocPointer(1);
-        try {
+        try (var stack = MemoryStack.stackPush()) {
+            ByteBuffer pathBuf = stack.UTF8(temporary.toAbsolutePath().toString());
+            PointerBuffer err = stack.callocPointer(1);
             long tinyExrStarted = System.nanoTime();
             int result = TinyEXR.SaveEXRImageToFile(image, header, pathBuf, err);
             long tinyExrNanos = System.nanoTime() - tinyExrStarted;
             if (result != 0) {
                 long errAddr = err.get(0);
                 String error = errAddr != 0 ? MemoryUtil.memUTF8(errAddr) : "unknown error";
+                if (errAddr != 0) TinyEXR.nFreeEXRErrorMessage(errAddr);
                 throw new IOException("tinyexr SaveEXRImageToFile failed: " + error + " (code " + result + ")");
             }
             try {
@@ -278,9 +283,6 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
             ExportPerformanceTrace.tinyExr(frameNumber, tinyExrNanos, fileSize,
                     compressionType, filePath.toString());
         } finally {
-            if (err.get(0) != 0) TinyEXR.nFreeEXRErrorMessage(err.get(0));
-            MemoryUtil.memFree(err);
-            MemoryUtil.memFree(pathBuf);
             Files.deleteIfExists(temporary);
         }
     }
@@ -304,8 +306,8 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         for (ByteBuffer b : nameBufs) MemoryUtil.memFree(b);
         for (ByteBuffer b : customAttributeBuffers) MemoryUtil.memFree(b);
         if (customAttributes != null) customAttributes.free();
-        channelInfo.free();
-        image.free();
-        header.free();
+        if (channelInfo != null) channelInfo.free();
+        if (image != null) image.free();
+        if (header != null) header.free();
     }
 }
