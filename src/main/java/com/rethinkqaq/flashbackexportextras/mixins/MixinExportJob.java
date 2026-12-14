@@ -243,7 +243,13 @@ public class MixinExportJob {
             remap = false)
     private SaveableFramebuffer flashbackexportextras$reserveDepthFrame(
             SaveableFramebufferQueue downloader) {
-        if (isExrMode) feeExr.beforeCapture(() -> submitDownloadedFrames(feeExr, downloader, true));
+        if (isExrMode) feeExr.beforeCapture(() -> submitDownloadedFrames(feeExr, downloader,
+                //? if >=26.1 {
+                /*false
+                *///?} else {
+                true
+                //?}
+        ));
         SaveableFramebuffer framebuffer = downloader.take();
         feeFramePending = cameraExporter != null;
         if (isExrMode) {

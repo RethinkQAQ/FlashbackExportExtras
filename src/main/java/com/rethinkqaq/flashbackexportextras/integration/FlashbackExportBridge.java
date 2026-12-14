@@ -124,9 +124,17 @@ public final class FlashbackExportBridge {
         return new Runnable() {
             private long pressed;
             @Override public void run() {
+                //? if >=26.1 {
+                /*com.mojang.blaze3d.systems.RenderSystem.pollEvents();
+                *///?} else {
                 GLFW.glfwPollEvents();
+                //?}
                 GpuExportBackendFactory.endFrameOnRenderThread();
+                //? if >=26.1 {
+                /*long window = Minecraft.getInstance().getWindow().handle();
+                *///?} else {
                 long window = GLFW.glfwGetCurrentContext();
+                //?}
                 if (window == 0L || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_ESCAPE) != GLFW.GLFW_PRESS) {
                     pressed = 0;
                     return;
