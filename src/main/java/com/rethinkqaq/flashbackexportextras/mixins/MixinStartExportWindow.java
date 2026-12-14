@@ -23,6 +23,7 @@ package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.moulberry.flashback.configuration.FlashbackConfigV1;
 import com.moulberry.flashback.combo_options.VideoCodec;
+import com.moulberry.flashback.combo_options.VideoContainer;
 import com.moulberry.flashback.state.EditorState;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExportMode;
@@ -35,6 +36,7 @@ import net.minecraft.client.resources.language.I18n;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -51,6 +53,22 @@ import com.moulberry.flashback.exporting.ExportSettings;
  */
 @Mixin(value = com.moulberry.flashback.editor.ui.windows.StartExportWindow.class, remap = false)
 public class MixinStartExportWindow {
+
+    /*? if <26.1 {*/
+    /** Flashback 0.39.10 validates a video codec before handling PNG sequences. */
+    @Redirect(method = "lambda$createExportSettings$2",
+            at = @At(value = "INVOKE", target = "Lcom/moulberry/flashback/combo_options/VideoContainer;getSupportedVideoCodecs(Z)[Lcom/moulberry/flashback/combo_options/VideoCodec;"),
+            remap = false)
+    private static VideoCodec[] flashbackexportextras$sequenceCodecCompatibility(VideoContainer container, boolean transparent) {
+        VideoCodec[] codecs = container.getSupportedVideoCodecs(transparent);
+        if (FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.EXR
+                && container == VideoContainer.PNG_SEQUENCE && codecs.length == 0) {
+            // Flashback clears the codec again once it recognizes PNG_SEQUENCE.
+            return new VideoCodec[]{VideoCodec.H264};
+        }
+        return codecs;
+    }
+    //?}
 
     private static final ImString EXR_OUTPUT_NAME = new ImString("", 128);
     private static boolean exrOutputNameInitialized;
@@ -126,10 +144,11 @@ public class MixinStartExportWindow {
             if (config.internalExport.videoCodec == null) {
                 config.internalExport.videoCodec = VideoCodec.H264;
             }
-            if (config.internalExport.selectedVideoEncoder == null
-                    || config.internalExport.selectedVideoEncoder.length == 0) {
-                config.internalExport.selectedVideoEncoder = new int[]{0};
-            }
+            // Flashback resolves a null or invalid encoder to its default.
+
+            /*? if >=26.1 {*/
+            /*config.internalExport.depthMap = false;
+            *//*?}*/
 
             // Force SSAA off
             config.internalExport.ssaa = false;

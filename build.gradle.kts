@@ -47,7 +47,8 @@ dependencies {
     modImplementation("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}")
     val fabricApiVersion = property("deps.fabric_api") as String
     modImplementation("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
-    modImplementation("maven.modrinth:flashback:${property("deps.flashback")}-fabric,${sc.current.version}")
+    val flashbackMinecraftVersion = findProperty("deps.flashback_minecraft") as String? ?: sc.current.version
+    modImplementation("maven.modrinth:flashback:${property("deps.flashback")}-fabric,$flashbackMinecraftVersion")
 
     // Runtime restrictions for optional compatibility Mixins. Bundle the
     // small library so end users do not need to install another mod.

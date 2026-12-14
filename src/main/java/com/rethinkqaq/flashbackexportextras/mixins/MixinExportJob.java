@@ -23,7 +23,6 @@ package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.moulberry.flashback.combo_options.VideoContainer;
 import com.moulberry.flashback.exporting.*;
 /*? if >=26.1 {*/
 /*import com.moulberry.flashback.exporting.ImageFrame;
@@ -112,7 +111,8 @@ public class MixinExportJob {
     private VideoWriter redirectCreateWriter(ExportSettings settings, @Coerce Object tempFileInfo) throws IOException {
         String tempFileName = tempFileInfo == null ? null
                 : ((ExportJobTempFileInfoAccess) tempFileInfo).flashbackexportextras$getName();
-        return flashbackexportextras$createWriter(settings, tempFileName);
+        VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
+        return writer != null ? writer : flashbackexportextras$originalWriter(settings, tempFileInfo);
     }
     *//*?} else {*/
     @Redirect(method = "run",
@@ -120,7 +120,8 @@ public class MixinExportJob {
                     target = "Lcom/moulberry/flashback/exporting/ExportJob;createVideoWriter(Lcom/moulberry/flashback/exporting/ExportSettings;Ljava/lang/String;)Lcom/moulberry/flashback/exporting/VideoWriter;"),
             remap = false)
     private VideoWriter redirectCreateWriter(ExportSettings settings, String tempFileName) throws IOException {
-        return flashbackexportextras$createWriter(settings, tempFileName);
+        VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
+        return writer != null ? writer : flashbackexportextras$originalWriter(settings, tempFileName);
     }
     /*?}*/
 
@@ -169,10 +170,28 @@ public class MixinExportJob {
             return hdrWriterRef;
         }
         /*?}*/
-        if (settings.container() == VideoContainer.PNG_SEQUENCE) {
-            return new PNGSequenceVideoWriter(settings);
-        } else {
-            return new AsyncFFmpegVideoWriter(settings, tempFileName);
+        return null;
+    }
+
+    /** Delegate ordinary exports to the original private factory across its versioned signatures. */
+    @Unique
+    private static VideoWriter flashbackexportextras$originalWriter(ExportSettings settings, Object tempInfo) throws IOException {
+        try {
+            for (java.lang.reflect.Method method : ExportJob.class.getDeclaredMethods()) {
+                if (method.getName().equals("createVideoWriter") && method.getParameterCount() == 2) {
+                    method.setAccessible(true);
+                    return (VideoWriter) method.invoke(null, settings, tempInfo);
+                }
+            }
+            throw new NoSuchMethodException("ExportJob.createVideoWriter");
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            if (cause instanceof Error error) throw error;
+            throw new IOException("Flashback writer creation failed", cause);
+        } catch (ReflectiveOperationException e) {
+            throw new IOException("Cannot access Flashback writer factory", e);
         }
     }
 

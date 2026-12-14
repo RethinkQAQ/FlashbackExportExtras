@@ -17,3 +17,10 @@ English | [中文](README_zh.md)
 - Export camera paths for Blender, After Effects, and Fusion in GLB, USDA, JSON, JSX, and Lua formats.
 
 OpenEXR output is mainly intended for compositing and post-processing in Blender, After Effects, and other software. Color, depth, and camera path data are exported with matching frame numbers for per-frame alignment.
+
+## Flashback dependency
+
+- Minecraft 1.21–1.21.11: Flashback 0.39.10 or a newer 0.39.x release.
+- Minecraft 26.1–26.2: Flashback 0.43.6 or a newer 0.43.x release.
+
+Install the Flashback file for your Minecraft version. Earlier Flashback versions are no longer supported.
