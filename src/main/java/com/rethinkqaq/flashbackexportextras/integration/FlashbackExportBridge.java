@@ -113,6 +113,19 @@ public final class FlashbackExportBridge {
         });
     }
 
+    public static ProjectionData projection() {
+        var matrix = com.moulberry.flashback.editor.ui.ReplayUI.lastProjectionMatrix;
+        if (matrix == null) throw new IllegalStateException("Missing world projection");
+        //? if >=26.2 {
+        /*boolean zeroToOne = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+        *///?} else if >=26.1 {
+        /*boolean zeroToOne = com.mojang.blaze3d.systems.RenderSystem.getDevice().isZZeroToOne();
+        *///?} else {
+        boolean zeroToOne = false;
+        //?}
+        return new ProjectionData(matrix.m22(), matrix.m23(), matrix.m32(), matrix.m33(), zeroToOne);
+    }
+
     public static boolean panorama(FlashbackConfigV1 config) {
         //? if >=26.1 {
         /*return switch (config.internalExport.projection) {

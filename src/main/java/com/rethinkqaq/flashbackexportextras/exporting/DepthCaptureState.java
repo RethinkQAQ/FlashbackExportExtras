@@ -21,11 +21,7 @@
  */
 package com.rethinkqaq.flashbackexportextras.exporting;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-import java.util.ArrayDeque;
-import java.util.Queue;
 
 /**
  * Shared mutable state for depth capture and camera recording.
@@ -39,13 +35,9 @@ public class DepthCaptureState {
 
     /** Whether depth capture is active for the current export. */
     public static volatile boolean active = false;
-    public static boolean linearize;
 
     /** Render target dimensions for depth readback. */
     public static int width, height;
-
-    /** Far plane distance used during depth capture. */
-    public static volatile float depthFar = 1000.0f;
 
     /** FOV captured from GameRenderer.getProjectionMatrix (degrees). */
     public static volatile float fovDegrees = 70.0f;
@@ -145,25 +137,15 @@ public class DepthCaptureState {
     public static final class DepthFrame {
         public final long frameId;
         public final FloatBuffer data;
-        public final float zNear;
-        public final float zFar;
+        public final ProjectionData projection;
         public final Encoding encoding;
         public final String source;
 
-        public DepthFrame(long frameId, FloatBuffer data) {
-            this(frameId, data, 0.05f, depthFar, Encoding.STANDARD_NDC, "unknown");
-        }
-
-        public DepthFrame(long frameId, FloatBuffer data, float zNear, float zFar) {
-            this(frameId, data, zNear, zFar, Encoding.STANDARD_NDC, "unknown");
-        }
-
-        public DepthFrame(long frameId, FloatBuffer data, float zNear, float zFar,
+        public DepthFrame(long frameId, FloatBuffer data, ProjectionData projection,
                           Encoding encoding, String source) {
             this.frameId = frameId;
             this.data = data;
-            this.zNear = zNear;
-            this.zFar = zFar;
+            this.projection = projection;
             this.encoding = encoding == null ? Encoding.STANDARD_NDC : encoding;
             this.source = source == null ? "unknown" : source;
         }
@@ -193,7 +175,6 @@ public class DepthCaptureState {
         keyframeTargetFov = 70.0f;
         camX = camY = camZ = 0.0;
         camYaw = camPitch = 0.0f;
-        depthFar = 1000.0f;
         nextExportFrameId = 0;
         pendingCaptureFrameId = -1L;
         submittedCaptureFrameId = -1L;

@@ -21,6 +21,8 @@
  */
 package com.rethinkqaq.flashbackexportextras.gpu;
 
+import com.rethinkqaq.flashbackexportextras.exporting.ProjectionData;
+
 //? if <26.1 {
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -55,7 +57,7 @@ public final class LegacyOpenGlExportBackend implements GpuExportBackend {
         *//*?}*/
     }
     @Override
-    public void captureDepth(RenderTarget target, int width, int height, float depthFar, long frameId) {
+    public void captureDepth(RenderTarget target, int width, int height, ProjectionData projection, long frameId) {
         if (target == null || !target.useDepth) {
             throw new IllegalStateException("Legacy depth target is unavailable for frame " + frameId);
         }
@@ -65,7 +67,7 @@ public final class LegacyOpenGlExportBackend implements GpuExportBackend {
             throw new IllegalStateException("Legacy depth texture is unavailable for frame " + frameId);
         }
         depthCapture.issueReadback(textureId, width, height, frameId,
-                0.05f, depthFar, DepthCaptureState.Encoding.STANDARD_NDC,
+                projection, DepthCaptureState.Encoding.STANDARD_NDC,
                 "Minecraft legacy depth");
     }
 

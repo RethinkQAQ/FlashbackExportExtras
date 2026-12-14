@@ -32,12 +32,6 @@ import com.rethinkqaq.flashbackexportextras.exporting.DepthCaptureState;
 import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
-/*? if >=26.2 {*/
-/*import net.minecraft.client.renderer.state.GameRenderState;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Shadow;
-*//*?}*/
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -48,9 +42,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Captures camera metadata and delegates version-specific depth work to the GPU backend. */
 @Mixin(value = GameRenderer.class, remap = false)
 public class MixinGameRenderer {
-    /*? if >=26.2 {*/
-    /*@Shadow @Final private GameRenderState gameRenderState;
-    *//*?}*/
     @Unique
     private boolean flashbackexportextras_cameraCaptureFailedLogged;
 
@@ -163,19 +154,13 @@ public class MixinGameRenderer {
             throw new IllegalStateException("Cannot capture depth for export frame " + frameId);
         }
         try {
-            /*? if >=26.2 {*/
-            /*CameraRenderState cameraState = gameRenderState.levelRenderState.cameraRenderState;
-            if (cameraState != null && Float.isFinite(cameraState.depthFar) && cameraState.depthFar > 0.05f) {
-                DepthCaptureState.depthFar = cameraState.depthFar;
-            }
-            *//*?}*/
             // Iris depthtex2 is a pre-hand snapshot.  Iris calls beginHand
             // before translucent world rendering, so it is not a complete
             // scene depth source. Always capture Minecraft's final main
             // RenderTarget immediately before its world-depth clear instead.
             GpuExportBackendFactory.get().captureDepthBeforeClear(clearEncoder,
                     target, DepthCaptureState.width, DepthCaptureState.height,
-                    DepthCaptureState.depthFar, frameId);
+                    com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge.projection(), frameId);
             DepthCaptureState.markCaptureSubmitted(frameId);
         } catch (RuntimeException e) {
             DepthCaptureState.failPendingCapture(e);

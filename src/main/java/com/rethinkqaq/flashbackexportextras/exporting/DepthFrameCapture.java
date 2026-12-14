@@ -22,15 +22,9 @@ public final class DepthFrameCapture implements AutoCloseable {
             this::submit);
 
     public void issueReadback(int textureId, int width, int height, long frameId,
-                              float zNear, float zFar, DepthCaptureState.Encoding encoding,
+                              ProjectionData projection, DepthCaptureState.Encoding encoding,
                               String source) {
-        final float near = zNear;
-        final float far = zFar;
-        final DepthCaptureState.Encoding depthEncoding = encoding;
-        final String depthSource = source;
-        // Metadata is attached in submit(), where the readback bytes become a
-        // frame. A map is required because up to three frames can be in flight.
-        metadataByFrame.put(frameId, new Metadata(near, far, depthEncoding, depthSource));
+        metadataByFrame.put(frameId, new Metadata(projection, encoding, source));
         try {
             readback.issue(textureId, width, height, frameId);
         } catch (RuntimeException e) {
@@ -54,7 +48,7 @@ public final class DepthFrameCapture implements AutoCloseable {
             copy.put(floats);
             copy.rewind();
             DepthCaptureState.submit(new DepthCaptureState.DepthFrame(
-                    frameId, copy, metadata.zNear, metadata.zFar,
+                    frameId, copy, metadata.projection,
                     metadata.encoding, metadata.source));
             copy = null;
         } finally {
@@ -80,7 +74,7 @@ public final class DepthFrameCapture implements AutoCloseable {
         metadataByFrame.clear();
     }
 
-    private record Metadata(float zNear, float zFar,
+    private record Metadata(ProjectionData projection,
                             DepthCaptureState.Encoding encoding, String source) {}
 }
 

@@ -206,7 +206,6 @@ public class MixinExportJob {
         if (isExrMode) {
             DepthCaptureState.width = self.getWidth();
             DepthCaptureState.height = self.getHeight();
-            DepthCaptureState.linearize = feeSession.request.options().linearDepth();
             DepthCaptureState.begin(feeExr.pool());
         }
 

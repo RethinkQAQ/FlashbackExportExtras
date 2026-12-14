@@ -21,6 +21,8 @@
  */
 package com.rethinkqaq.flashbackexportextras.gpu;
 
+import com.rethinkqaq.flashbackexportextras.exporting.ProjectionData;
+
 import com.mojang.blaze3d.pipeline.RenderTarget;
 
 /** Backend boundary for GPU work performed during Flashback export. */
@@ -30,7 +32,7 @@ public interface GpuExportBackend extends AutoCloseable {
     default boolean supportsSceneLinearHdr() { return false; }
 
     /** Captures the numbered frame before the game clears the main depth attachment. */
-    void captureDepth(RenderTarget target, int width, int height, float depthFar, long frameId);
+    void captureDepth(RenderTarget target, int width, int height, ProjectionData projection, long frameId);
 
     /**
      * Queues a depth capture on the encoder which is about to clear the source
@@ -39,8 +41,8 @@ public interface GpuExportBackend extends AutoCloseable {
      * uniform clear value. Older backends intentionally ignore the encoder.
      */
     default void captureDepthBeforeClear(Object clearEncoder, RenderTarget target, int width, int height,
-                                         float depthFar, long frameId) {
-        captureDepth(target, width, height, depthFar, frameId);
+                                         ProjectionData projection, long frameId) {
+        captureDepth(target, width, height, projection, frameId);
     }
 
     /** Queues an RGBA16 BT.2020/PQ capture for the matching export frame. */

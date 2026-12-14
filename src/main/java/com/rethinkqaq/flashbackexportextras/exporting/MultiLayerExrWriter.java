@@ -186,10 +186,11 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         for (int i = 0; i < pixelCount; i++) {
             int pixel = pixelArray[i];
             // 0xAABBGGRR → individual float channels
-            rBuf.put(i, (pixel & 0xFF) * inv255);
-            gBuf.put(i, ((pixel >> 8) & 0xFF) * inv255);
-            bBuf.put(i, ((pixel >> 16) & 0xFF) * inv255);
-            aBuf.put(i, transparent ? (pixel >>> 24) * inv255 : 1f);
+            int alpha = transparent ? pixel >>> 24 : 255;
+            rBuf.put(i, ExrColor.linear(pixel & 255, alpha));
+            gBuf.put(i, ExrColor.linear((pixel >>> 8) & 255, alpha));
+            bBuf.put(i, ExrColor.linear((pixel >>> 16) & 255, alpha));
+            aBuf.put(i, alpha * inv255);
         }
     }
 
@@ -204,31 +205,11 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         }
         for (int i = 0; i < pixelCount; i++) {
             int offset = i * 8;
-            rBuf.put(i, halfToFloat(data.getShort(offset)));
-            gBuf.put(i, halfToFloat(data.getShort(offset + 2)));
-            bBuf.put(i, halfToFloat(data.getShort(offset + 4)));
-            aBuf.put(i, transparent ? Math.clamp(halfToFloat(data.getShort(offset + 6)), 0f, 1f) : 1f);
+            rBuf.put(i, Float.float16ToFloat(data.getShort(offset)));
+            gBuf.put(i, Float.float16ToFloat(data.getShort(offset + 2)));
+            bBuf.put(i, Float.float16ToFloat(data.getShort(offset + 4)));
+            aBuf.put(i, transparent ? Math.clamp(Float.float16ToFloat(data.getShort(offset + 6)), 0f, 1f) : 1f);
         }
-    }
-
-    private static float halfToFloat(short half) {
-        int bits = half & 0xffff;
-        int sign = (bits & 0x8000) << 16;
-        int exponent = (bits >>> 10) & 0x1f;
-        int mantissa = bits & 0x03ff;
-        if (exponent == 0) {
-            if (mantissa == 0) return Float.intBitsToFloat(sign);
-            while ((mantissa & 0x0400) == 0) {
-                mantissa <<= 1;
-                exponent--;
-            }
-            exponent++;
-            mantissa &= ~0x0400;
-        } else if (exponent == 31) {
-            return Float.intBitsToFloat(sign | 0x7f800000 | (mantissa << 13));
-        }
-        int floatExponent = exponent + (127 - 15);
-        return Float.intBitsToFloat(sign | (floatExponent << 23) | (mantissa << 13));
     }
 
     private void fillDepth(DepthCaptureState.DepthFrame depthFrame) {
@@ -237,40 +218,15 @@ public class MultiLayerExrWriter implements FrameWriter<ExportFrame> {
         }
         FloatBuffer depthBuffer = depthFrame.data;
 
-        // --- Pass 2: Fill depth (Y-flipped from GL bottom-up) ---
-        if (linearizeDepth && depthFrame.encoding != DepthCaptureState.Encoding.LINEAR_WORLD_METERS) {
-            float znear = depthFrame.zNear;
-            float zfar = depthFrame.zFar;
-            float twoZnZf = 2.0f * znear * zfar;
-            float zfMinusZn = zfar - znear;
-            float zfPlusZn = zfar + znear;
-
-            for (int y = 0; y < height; y++) {
-                int dstIdx = y * width;
-                int srcY = height - 1 - y;
-                for (int x = 0; x < width; x++, dstIdx++) {
-                    float depth = depthBuffer.get(srcY * width + x);
-                    if (depthFrame.encoding == DepthCaptureState.Encoding.REVERSED_NDC) {
-                        depth = 1.0f - depth;
-                    }
-                    depth = twoZnZf / (zfPlusZn - (2.0f * depth - 1.0f) * zfMinusZn);
-                    zBuf.put(dstIdx, depth);
-                }
-            }
-        } else {
-            for (int y = 0; y < height; y++) {
-                int dstIdx = y * width;
-                int srcY = height - 1 - y;
-                for (int x = 0; x < width; x++, dstIdx++) {
-                    float depth = depthBuffer.get(srcY * width + x);
-                    if (depthFrame.encoding == DepthCaptureState.Encoding.REVERSED_NDC) {
-                        depth = 1.0f - depth;
-                    }
-                    zBuf.put(dstIdx, depth);
-                }
+        if (depthBuffer.remaining() != width * height)
+            throw new IllegalArgumentException("Wrong depth frame size");
+        for (int y = 0; y < height; y++) {
+            int source = (height - 1 - y) * width;
+            for (int x = 0; x < width; x++) {
+                zBuf.put(y * width + x, depthFrame.projection.convert(
+                        depthBuffer.get(source + x), depthFrame.encoding, linearizeDepth));
             }
         }
-
     }
 
     /**
