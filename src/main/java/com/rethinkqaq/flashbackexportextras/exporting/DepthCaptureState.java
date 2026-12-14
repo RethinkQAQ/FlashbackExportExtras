@@ -83,7 +83,7 @@ public class DepthCaptureState {
     public static FloatBuffer acquireBuffer() {
         synchronized (bufferPool) {
             FloatBuffer buf = bufferPool.poll();
-            if (buf != null) {
+            if (buf != null && buf.capacity() == width * height) {
                 buf.clear();
                 return buf;
             }
@@ -97,7 +97,7 @@ public class DepthCaptureState {
     public static void releaseBuffer(FloatBuffer buf) {
         if (buf == null) return;
         synchronized (bufferPool) {
-            if (bufferPool.size() < POOL_CAPACITY) {
+            if (active && buf.capacity() == width * height && bufferPool.size() < POOL_CAPACITY) {
                 bufferPool.add(buf);
             }
         }

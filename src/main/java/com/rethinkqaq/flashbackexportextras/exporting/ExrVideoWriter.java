@@ -191,7 +191,11 @@ public class ExrVideoWriter implements VideoWriter {
             // need its STOP sentinel; draining it here can make that worker
             // block forever in queue.take(). Remaining packets are cleaned
             // after all workers have stopped in finishInternal().
-            writerStopped.countDown();
+            try {
+                exrWriters[workerIndex].close();
+            } finally {
+                writerStopped.countDown();
+            }
         }
     }
 
@@ -250,11 +254,6 @@ public class ExrVideoWriter implements VideoWriter {
             while ((packet = queue.poll()) != null) {
                 if (packet != STOP) packet.close();
             }
-            FlashbackExportExtras.LOGGER.info("EXR finish: closing native writers");
-            for (MultiLayerExrWriter writer : exrWriters) {
-                if (writer != null) writer.close();
-            }
-            FlashbackExportExtras.LOGGER.info("EXR finish: native writers closed");
         }
 
         Throwable failure = writerFailure.get();

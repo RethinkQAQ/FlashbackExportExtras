@@ -619,8 +619,7 @@ public final class Blaze3dExportBackend implements GpuExportBackend {
     }
 
     private void collectDepth() {
-        int index = (writeIndex + BUFFER_COUNT - 1) % BUFFER_COUNT;
-        collectDepth(index, 0L);
+        for (int i = 0; i < BUFFER_COUNT; i++) collectDepth(i, 0L);
     }
 
     private boolean collectDepth(int index, long timeoutNanos) {
@@ -708,7 +707,9 @@ public final class Blaze3dExportBackend implements GpuExportBackend {
     @Override
     public void flush() {
         for (int i = 0; i < BUFFER_COUNT; i++) {
-            if (depthFences[i] != null) collectDepth(i, 1_000_000_000L);
+            if (depthFences[i] != null && !collectDepth(i, 1_000_000_000L)) {
+                throw new IllegalStateException("Timed out flushing depth frame " + depthFrameIds[i]);
+            }
         }
         //? if >=26.2 {
         flushHdr();
