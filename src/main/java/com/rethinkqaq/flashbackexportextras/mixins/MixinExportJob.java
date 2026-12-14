@@ -27,7 +27,10 @@ import com.moulberry.flashback.exporting.*;
 /*? if >=26.1 {*/
 /*import com.moulberry.flashback.exporting.ImageFrame;
 *//*?}*/
-import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig;
+import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExportMode;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtras;
 import com.rethinkqaq.flashbackexportextras.exporting.*;
@@ -47,14 +50,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 @Mixin(value = ExportJob.class, remap = false)
 public class MixinExportJob {
 
-    private static final DateTimeFormatter EXR_DEFAULT_NAME_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'_HH_mm");
+    @Unique private ExportSession feeSession;
+    @Shadow private int writtenFrames;
+
+    //? if >=1.21.5 {
+    /*@Inject(method = "finishFrameNormal", at = @At("RETURN"), remap = false)
+    *///?} else {
+    @Inject(method = "finishFrame", at = @At("RETURN"), remap = false)
+    //?}
+    private void flashbackexportextras$observeCancel(CallbackInfoReturnable<Boolean> result) {
+        if (feeSession != null && Boolean.TRUE.equals(result.getReturnValue())) feeSession.cancel();
+    }
 
     @Shadow
     private ExportSettings settings;
@@ -75,12 +85,6 @@ public class MixinExportJob {
 
     @Unique
     private boolean isHdrMode;
-
-    @Unique
-    private int flashbackexportextras_originalDummyFrames;
-
-    @Unique
-    private boolean flashbackexportextras_dummyFramesOverridden;
 
     @Unique
     private boolean flashbackexportextras_sessionActive;
@@ -104,24 +108,24 @@ public class MixinExportJob {
     // === Redirect createVideoWriter ===
 
     /*? if >=26.1 {*/
-    /*@Redirect(method = "run",
+    /*@WrapOperation(method = "run",
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/ExportJob;createVideoWriter(Lcom/moulberry/flashback/exporting/ExportSettings;Lcom/moulberry/flashback/exporting/ExportJob$TempFileInfo;)Lcom/moulberry/flashback/exporting/VideoWriter;"),
             remap = false)
-    private VideoWriter redirectCreateWriter(ExportSettings settings, @Coerce Object tempFileInfo) throws IOException {
+    private VideoWriter redirectCreateWriter(ExportSettings settings, @Coerce Object tempFileInfo, Operation<VideoWriter> original) throws IOException {
         String tempFileName = tempFileInfo == null ? null
                 : ((ExportJobTempFileInfoAccess) tempFileInfo).flashbackexportextras$getName();
         VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
-        return writer != null ? writer : flashbackexportextras$originalWriter(settings, tempFileInfo);
+        return writer != null ? writer : original.call(settings, tempFileInfo);
     }
     *//*?} else {*/
-    @Redirect(method = "run",
+    @WrapOperation(method = "run",
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/ExportJob;createVideoWriter(Lcom/moulberry/flashback/exporting/ExportSettings;Ljava/lang/String;)Lcom/moulberry/flashback/exporting/VideoWriter;"),
             remap = false)
-    private VideoWriter redirectCreateWriter(ExportSettings settings, String tempFileName) throws IOException {
+    private VideoWriter redirectCreateWriter(ExportSettings settings, String tempFileName, Operation<VideoWriter> original) throws IOException {
         VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
-        return writer != null ? writer : flashbackexportextras$originalWriter(settings, tempFileName);
+        return writer != null ? writer : original.call(settings, tempFileName);
     }
     /*?}*/
 
@@ -130,31 +134,20 @@ public class MixinExportJob {
         FlashbackExportExtras.LOGGER.info(
                 "ExportJob creating writer: output={}, container={}, resolution={}x{}, temp={}",
                 settings.output(), settings.container(), settings.resolutionX(), settings.resolutionY(), tempFileName);
+        feeSession = FlashbackExportBridge.take(settings);
+        if (feeSession == null) return null;
         flashbackexportextras$configureExportModes();
-        if (isExrMode && FlashbackExportExtrasConfig.INSTANCE.exrSceneLinearHdr && !isExrSceneLinearHdr) {
+        if (isExrMode && feeSession.request.options().sceneLinear() && !isExrSceneLinearHdr) {
             FlashbackExportExtras.LOGGER.warn(
                     "Scene-linear HDR EXR is unavailable in this runtime; exporting standard SDR color");
         }
         if (isExrMode) {
-            String configuredName = FlashbackExportExtrasConfig.INSTANCE.exrOutputName == null
-                    ? "" : FlashbackExportExtrasConfig.INSTANCE.exrOutputName.trim();
-            String outputName = configuredName.isEmpty()
-                    ? LocalDateTime.now().format(EXR_DEFAULT_NAME_FORMAT)
-                    : configuredName;
-            outputName = outputName.replaceAll("[^A-Za-z0-9._-]", "_");
-            if (outputName.isEmpty() || outputName.equals(".") || outputName.equals("..")) {
-                outputName = "export";
-            }
-            Path outputRoot = settings.output().toAbsolutePath().normalize();
-            Path outputDir = outputRoot.resolve(outputName).normalize();
-            if (!outputDir.getParent().equals(outputRoot)) {
-                throw new IOException("Invalid EXR output name: " + configuredName);
-            }
+            Path outputDir = feeSession.request.output();
             FlashbackExportExtras.LOGGER.info("OpenEXR frame output directory: {}", outputDir);
             int w = settings.resolutionX();
             int h = settings.resolutionY();
             return new ExrVideoWriter(outputDir, w, h, isExrSceneLinearHdr,
-                    FlashbackExportExtrasConfig.INSTANCE.getExrCompression());
+                    feeSession.request.options().compression(), feeSession.request.options().linearDepth());
         }
         /*? if hdr {*/
         if (isHdrMode) {
@@ -173,38 +166,16 @@ public class MixinExportJob {
         return null;
     }
 
-    /** Delegate ordinary exports to the original private factory across its versioned signatures. */
-    @Unique
-    private static VideoWriter flashbackexportextras$originalWriter(ExportSettings settings, Object tempInfo) throws IOException {
-        try {
-            for (java.lang.reflect.Method method : ExportJob.class.getDeclaredMethods()) {
-                if (method.getName().equals("createVideoWriter") && method.getParameterCount() == 2) {
-                    method.setAccessible(true);
-                    return (VideoWriter) method.invoke(null, settings, tempInfo);
-                }
-            }
-            throw new NoSuchMethodException("ExportJob.createVideoWriter");
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof IOException io) throw io;
-            if (cause instanceof RuntimeException runtime) throw runtime;
-            if (cause instanceof Error error) throw error;
-            throw new IOException("Flashback writer creation failed", cause);
-        } catch (ReflectiveOperationException e) {
-            throw new IOException("Cannot access Flashback writer factory", e);
-        }
-    }
-
     @Unique
     private void flashbackexportextras$configureExportModes() {
         /*? if hdr {*/
-        isHdrMode = FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.HDR10
+        isHdrMode = feeSession.request.options().mode() == ExportMode.HDR10
                 && HdrExportState.isAvailable() && GpuExportBackendFactory.get().supportsHdr();
         /*?} else {*/
         /*isHdrMode = false;
         *//*?}*/
-        isExrMode = FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.EXR;
-        isExrSceneLinearHdr = isExrMode && FlashbackExportExtrasConfig.INSTANCE.exrSceneLinearHdr
+        isExrMode = feeSession.request.options().mode() == ExportMode.EXR;
+        isExrSceneLinearHdr = isExrMode && feeSession.request.options().sceneLinear()
                 && HdrExportState.isAvailable()
                 && GpuExportBackendFactory.get().supportsSceneLinearHdr();
     }
@@ -216,17 +187,10 @@ public class MixinExportJob {
                                   CallbackInfo ci) {
         FlashbackExportExtras.LOGGER.info("ExportJob doExport started: writer={}",
                 videoWriter == null ? "null" : videoWriter.getClass().getName());
+        if (feeSession == null) return;
+        feeSession.start();
         flashbackexportextras_sessionActive = true;
         flashbackexportextras_nextDepthColorFrameId = 0L;
-        if (isExrMode) {
-            com.moulberry.flashback.configuration.FlashbackConfigV1 config =
-                    com.moulberry.flashback.Flashback.getConfig();
-            flashbackexportextras_originalDummyFrames = config.exporting.exportRenderDummyFrames;
-            config.exporting.exportRenderDummyFrames = 0;
-            flashbackexportextras_dummyFramesOverridden = true;
-            FlashbackExportExtras.LOGGER.info("EXR export: disabled {} Flashback warm-up frame(s)",
-                    flashbackexportextras_originalDummyFrames);
-        }
         DepthCaptureState.reset();
         SceneLinearHdrCaptureState.reset();
         /*? if hdr {*/
@@ -239,6 +203,7 @@ public class MixinExportJob {
         if (isExrMode) {
             DepthCaptureState.width = self.getWidth();
             DepthCaptureState.height = self.getHeight();
+            DepthCaptureState.linearize = feeSession.request.options().linearDepth();
             DepthCaptureState.active = true;
         }
 
@@ -248,16 +213,16 @@ public class MixinExportJob {
             int h = self.getHeight();
             HdrExportState.width = w;
             HdrExportState.height = h;
-            HdrExportState.setPeakBrightness((float) FlashbackExportExtrasConfig.INSTANCE.hdrPeakBrightness);
+            HdrExportState.setPeakBrightness((float) feeSession.request.options().peakNits());
             HdrExportState.activate();
             FlashbackExportExtras.LOGGER.info("HDR export: {}x{} peak={}nits", w, h, HdrExportState.getPeakBrightness());
         }
         /*?}*/
 
-        if (FlashbackExportExtrasConfig.INSTANCE.exportCameraPath) {
+        if (feeSession.request.options().camera()) {
             float aspectRatio = (float) settings.resolutionX() / (float) settings.resolutionY();
             cameraExporter = new CameraPathExporter(aspectRatio, settings.framerate(),
-                    FlashbackExportExtrasConfig.INSTANCE.cameraPathRelativeOrigin);
+                    feeSession.request.options().relative());
         }
     }
 
@@ -361,6 +326,7 @@ public class MixinExportJob {
 
     @Unique
     private void flashbackexportextrasFlushGpuReadback() {
+        if (feeSession != null) feeSession.drain();
         if (!isExrMode && !isHdrMode) return;
         FlashbackExportExtras.LOGGER.info("Export GPU flush started: exr={}, hdr={}", isExrMode, isHdrMode);
         GpuExportBackendFactory.get().flush();
@@ -428,7 +394,7 @@ public class MixinExportJob {
         boolean completed = false;
         try {
             doExport(videoWriter, downloader);
-            completed = true;
+            completed = feeSession != null && !feeSession.cancelled();
         } finally {
             flashbackexportextras$finishExportSession(completed);
         }
@@ -438,6 +404,7 @@ public class MixinExportJob {
     private void flashbackexportextras$finishExportSession(boolean completed) {
         if (!flashbackexportextras_sessionActive) return;
         FlashbackExportExtras.LOGGER.info("Export session cleanup started: completed={}", completed);
+        if (!completed) feeSession.fail();
         RuntimeException cameraExportFailure = null;
         if (completed && cameraExporter != null && cameraExporter.getFrameCount() > 0) {
             try {
@@ -445,7 +412,7 @@ public class MixinExportJob {
                 String videoName = videoPath.getFileName().toString();
                 int dot = videoName.lastIndexOf('.');
                 String base = dot > 0 ? videoName.substring(0, dot) : videoName;
-                CameraPathExporter.Format cameraFormat = FlashbackExportExtrasConfig.INSTANCE.getCameraExportFormat();
+                CameraPathExporter.Format cameraFormat = feeSession.request.options().format();
                 Path cameraPath = isExrMode
                         ? videoPath.resolve(cameraFormat.fileName())
                         : videoPath.resolveSibling(base + "_" + cameraFormat.fileStem() + "." + cameraFormat.extension());
@@ -472,12 +439,6 @@ public class MixinExportJob {
             /*?}*/
         });
         flashbackexportextras$cleanupStep("GPU backend", GpuExportBackendFactory::reset);
-        if (flashbackexportextras_dummyFramesOverridden) {
-            flashbackexportextras$cleanupStep("Flashback warm-up frame setting", () ->
-                    com.moulberry.flashback.Flashback.getConfig().exporting.exportRenderDummyFrames =
-                            flashbackexportextras_originalDummyFrames);
-            flashbackexportextras_dummyFramesOverridden = false;
-        }
         cameraExporter = null;
         isExrMode = false;
         isExrSceneLinearHdr = false;
@@ -488,7 +449,11 @@ public class MixinExportJob {
         /*?}*/
         flashbackexportextras_sessionActive = false;
         FlashbackExportExtras.LOGGER.info("Export session cleanup completed");
-        if (cameraExportFailure != null) throw cameraExportFailure;
+        if (cameraExportFailure != null) {
+            feeSession.fail();
+            throw cameraExportFailure;
+        }
+        if (completed) feeSession.complete();
     }
 
     @Unique

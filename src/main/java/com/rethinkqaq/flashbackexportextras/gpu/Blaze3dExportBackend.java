@@ -198,7 +198,7 @@ public final class Blaze3dExportBackend implements GpuExportBackend {
             throw new IllegalStateException("Missing source depth texture");
         }
         ensureDepthTarget(captureWidth, captureHeight);
-        boolean linearize = FlashbackExportExtrasConfig.INSTANCE.depthLinearizeWorldSpace;
+        boolean linearize = DepthCaptureState.linearize;
         ByteBuffer parameters = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder());
         parameters.putFloat(0.05f).putFloat(depthFar)
                 .putFloat(reversed ? 1.0f : 0.0f)

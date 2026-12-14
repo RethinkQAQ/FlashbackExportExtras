@@ -1,4 +1,5 @@
 {
+  "flashbackexportextras.exr_panorama": "多层 EXR 仅支持透视或正交投影。",
   "flashbackexportextras.export_format": "输出格式",
   "flashbackexportextras.format_video": "视频",
   "flashbackexportextras.format_exr": "多层 OpenEXR 序列",

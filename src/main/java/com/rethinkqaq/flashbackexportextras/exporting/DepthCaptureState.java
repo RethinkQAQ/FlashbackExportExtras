@@ -39,6 +39,7 @@ public class DepthCaptureState {
 
     /** Whether depth capture is active for the current export. */
     public static volatile boolean active = false;
+    public static boolean linearize;
 
     /** Render target dimensions for depth readback. */
     public static int width, height;

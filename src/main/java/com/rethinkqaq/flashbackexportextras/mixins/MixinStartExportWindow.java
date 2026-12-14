@@ -22,8 +22,9 @@
 package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.moulberry.flashback.configuration.FlashbackConfigV1;
-import com.moulberry.flashback.combo_options.VideoCodec;
-import com.moulberry.flashback.combo_options.VideoContainer;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
 import com.moulberry.flashback.state.EditorState;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig;
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExportMode;
@@ -36,9 +37,10 @@ import net.minecraft.client.resources.language.I18n;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
 
 import java.util.concurrent.CompletableFuture;
 import java.time.LocalDateTime;
@@ -54,21 +56,13 @@ import com.moulberry.flashback.exporting.ExportSettings;
 @Mixin(value = com.moulberry.flashback.editor.ui.windows.StartExportWindow.class, remap = false)
 public class MixinStartExportWindow {
 
-    /*? if <26.1 {*/
-    /** Flashback 0.39.10 validates a video codec before handling PNG sequences. */
-    @Redirect(method = "lambda$createExportSettings$2",
-            at = @At(value = "INVOKE", target = "Lcom/moulberry/flashback/combo_options/VideoContainer;getSupportedVideoCodecs(Z)[Lcom/moulberry/flashback/combo_options/VideoCodec;"),
-            remap = false)
-    private static VideoCodec[] flashbackexportextras$sequenceCodecCompatibility(VideoContainer container, boolean transparent) {
-        VideoCodec[] codecs = container.getSupportedVideoCodecs(transparent);
-        if (FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.EXR
-                && container == VideoContainer.PNG_SEQUENCE && codecs.length == 0) {
-            // Flashback clears the codec again once it recognizes PNG_SEQUENCE.
-            return new VideoCodec[]{VideoCodec.H264};
-        }
-        return codecs;
+    @Shadow @Final private static int[] startEndTick;
+
+    @WrapMethod(method = "createExportSettings", remap = false)
+    private static CompletableFuture<ExportSettings> flashbackexportextras$choose(String name, FlashbackConfigV1 config,
+            Operation<CompletableFuture<ExportSettings>> original) {
+        return FlashbackExportBridge.choose(name, config, startEndTick, () -> original.call(name, config));
     }
-    //?}
 
     private static final ImString EXR_OUTPUT_NAME = new ImString("", 128);
     private static boolean exrOutputNameInitialized;
@@ -82,36 +76,6 @@ public class MixinStartExportWindow {
     }
 
     /** Trace the asynchronous folder/file selection before an ExportJob exists. */
-    @Inject(method = "createExportSettings", at = @At("RETURN"), remap = false)
-    private static void flashbackexportextras$traceExportSettings(String jobName, FlashbackConfigV1 config,
-                                                           CallbackInfoReturnable<CompletableFuture<ExportSettings>> cir) {
-        CompletableFuture<ExportSettings> future = cir.getReturnValue();
-        com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.info(
-                "Export settings request created: jobName={}, container={}, future={}",
-                jobName, config.internalExport.container, future != null);
-        if (future == null) {
-            com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.warn(
-                    "Export settings request returned null future");
-            return;
-        }
-        future.whenComplete((settings, error) -> {
-            if (error != null) {
-                com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.error(
-                        "Export settings future failed", error);
-            } else if (settings == null) {
-                com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.warn(
-                        "Export settings future completed with null; export was cancelled or file dialog failed");
-            } else {
-                com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.info(
-                        "Export settings ready: output={}, container={}, resolution={}x{}, framerate={}",
-                        settings.output(), settings.container(), settings.resolutionX(), settings.resolutionY(),
-                        settings.framerate());
-            }
-        });
-    }
-
-    // === Format selector: injected at start of renderVideoOptions ===
-
     @Inject(method = "renderVideoOptions", at = @At("HEAD"), remap = false, cancellable = true)
     private static void addFormatSelector(EditorState editorState, FlashbackConfigV1 config,
                                            CallbackInfo ci) {
@@ -132,27 +96,9 @@ public class MixinStartExportWindow {
         }
 
         if (FlashbackExportExtrasConfig.INSTANCE.getExportMode() == ExportMode.EXR) {
-            // Force container to PNG_SEQUENCE (triggers folder picker)
-            config.internalExport.container =
-                    com.moulberry.flashback.combo_options.VideoContainer.PNG_SEQUENCE;
-
-            // Flashback still builds a complete ExportSettings object for a
-            // PNG_SEQUENCE export before our ExportJob writer redirect runs.
-            // Since EXR mode skips Flashback's normal codec controls, the
-            // codec fields may otherwise remain null and createExportSettings
-            // fails before the ExportJob is queued.
-            if (config.internalExport.videoCodec == null) {
-                config.internalExport.videoCodec = VideoCodec.H264;
+            if (FlashbackExportBridge.panorama(config)) {
+                ImGui.textWrapped(I18n.get("flashbackexportextras.exr_panorama"));
             }
-            // Flashback resolves a null or invalid encoder to its default.
-
-            /*? if >=26.1 {*/
-            /*config.internalExport.depthMap = false;
-            *//*?}*/
-
-            // Force SSAA off
-            config.internalExport.ssaa = false;
-
             ImGui.spacing();
             ImGui.textWrapped(I18n.get("flashbackexportextras.exr_info"));
 

@@ -1,4 +1,5 @@
 {
+  "flashbackexportextras.exr_panorama": "Multilayer EXR requires perspective or orthographic projection.",
   "flashbackexportextras.export_format": "Output Format",
   "flashbackexportextras.format_video": "Video",
   "flashbackexportextras.format_exr": "Multilayer OpenEXR Sequence",

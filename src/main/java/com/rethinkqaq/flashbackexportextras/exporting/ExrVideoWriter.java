@@ -65,13 +65,13 @@ public class ExrVideoWriter implements VideoWriter {
     private long encodedFrameCount;
 
     public ExrVideoWriter(Path outputDir, int width, int height, boolean sceneLinearHdr,
-                          ExrCompression compression) throws IOException {
+                          ExrCompression compression, boolean linearDepth) throws IOException {
         this.sceneLinearHdr = sceneLinearHdr;
         this.exrWriters = new MultiLayerExrWriter[WRITER_COUNT];
         try {
             for (int i = 0; i < WRITER_COUNT; i++) {
                 exrWriters[i] = new MultiLayerExrWriter(outputDir, width, height,
-                        FlashbackExportExtrasConfig.INSTANCE.depthLinearizeWorldSpace, sceneLinearHdr,
+                        linearDepth, sceneLinearHdr,
                         compression);
             }
         } catch (IOException | RuntimeException e) {
