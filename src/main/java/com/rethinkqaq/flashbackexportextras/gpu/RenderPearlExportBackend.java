@@ -119,8 +119,27 @@ final class RenderPearlExportBackend implements GpuExportBackend {
         if (width != ring.width || height != ring.height) throw new IllegalStateException("Export resolution changed");
         // The depth pass must precede the clear in the same command stream.
         CommandEncoder encoder = borrowed != null ? borrowed : RenderSystem.getDevice().createCommandEncoder();
-        ring.record(encoder, input, frameId, projection, peak);
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")) {
+            IrisCompat.record(ring, encoder, input, frameId, projection, peak);
+        } else {
+            ring.record(encoder, input, frameId, projection, peak);
+        }
         if (borrowed == null) encoder.submit();
+    }
+
+    // Iris 1.12 can redirect both pass creation and pipeline lookup while rendering the world.
+    // Keep the optional class reference out of the vanilla path and restore nested bypasses.
+    private static final class IrisCompat {
+        static void record(Ring ring, CommandEncoder encoder, GpuTextureView input,
+                           long id, ProjectionData projection, float peak) {
+            boolean previous = net.irisshaders.iris.vertices.ImmediateState.bypass;
+            net.irisshaders.iris.vertices.ImmediateState.bypass = true;
+            try {
+                ring.record(encoder, input, id, projection, peak);
+            } finally {
+                net.irisshaders.iris.vertices.ImmediateState.bypass = previous;
+            }
+        }
     }
 
     @Override public void endFrame() {

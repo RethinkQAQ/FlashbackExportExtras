@@ -73,7 +73,8 @@ public final class FlashbackExportBridge {
                     prefs.depthLinearizeWorldSpace, prefs.exrSceneLinearHdr,
                     prefs.exrTransparentBackground && EditorStateManager.getCurrent() != null
                             && !EditorStateManager.getCurrent().replayVisuals.renderSky, prefs.hdrPeakBrightness,
-                    prefs.hdrPaperWhiteNits, prefs.exportCameraPath, prefs.getCameraExportFormat(), prefs.cameraPathRelativeOrigin);
+                    prefs.hdrPaperWhiteNits, prefs.exportCameraPath, prefs.getCameraExportFormat(), prefs.cameraPathRelativeOrigin)
+                    .forRuntime(HdrExportState.isAvailable());
             var future = options.mode() == ExportMode.EXR ? exr(job, config, ticks, options) : upstream.get();
             return future.thenApply(settings -> settings == null ? null : register(settings, options))
                     .whenComplete((result, failure) -> {

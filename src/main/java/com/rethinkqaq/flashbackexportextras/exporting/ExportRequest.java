@@ -10,7 +10,14 @@ public record ExportRequest(Path output, int width, int height, double fps, int 
     public record Options(ExportMode mode, String name, ExrCompression compression,
                           boolean linearDepth, boolean sceneLinear, boolean transparent,
                           int peakNits, int paperWhiteNits, boolean camera, CameraPathExporter.Format format,
-                          boolean relative) {}
+                          boolean relative) {
+        /** Resolve saved HDR preferences for this job without rewriting the user's configuration. */
+        public Options forRuntime(boolean hdrAvailable) {
+            if (hdrAvailable || (mode != ExportMode.HDR10 && !sceneLinear)) return this;
+            return new Options(mode == ExportMode.HDR10 ? ExportMode.VIDEO : mode, name, compression,
+                    linearDepth, false, transparent, peakNits, paperWhiteNits, camera, format, relative);
+        }
+    }
 
     public ExportRequest {
         if (width <= 0 || height <= 0 || !Double.isFinite(fps) || fps <= 0 || end < start)

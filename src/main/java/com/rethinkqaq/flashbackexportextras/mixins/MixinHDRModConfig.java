@@ -31,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+//? if hdr {
 @Restriction(require = @Condition("hdr_mod"))
 @Mixin(targets = "xyz.rrtt217.HDRMod.config.HDRModConfig")
 public class MixinHDRModConfig {
@@ -42,3 +43,7 @@ public class MixinHDRModConfig {
         FlashbackExportExtras.LOGGER.info("HDR Mod enabled: {}", enableHDR);
     }
 }
+//?} else {
+/*@Mixin(com.rethinkqaq.flashbackexportextras.utils.Dummy.class)
+public class MixinHDRModConfig {}
+*///?}

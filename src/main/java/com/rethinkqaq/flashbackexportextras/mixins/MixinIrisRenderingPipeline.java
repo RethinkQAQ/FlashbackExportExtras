@@ -29,7 +29,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Optional Iris bridge. The mixin is only applied when Iris is loaded. */
 @Restriction(require = @Condition(
         value = "iris",
-        //? if >=26.1 {
+        //? if renderpearl {
+        /*versionPredicates = ">=1.12 <1.13"
+        *//*?} elif >=26.1 {*/
         /*versionPredicates = ">=1.11 <1.12"
         *//*?} elif >=1.21.11 {*/
         /*versionPredicates = ">=1.10 <1.11"
