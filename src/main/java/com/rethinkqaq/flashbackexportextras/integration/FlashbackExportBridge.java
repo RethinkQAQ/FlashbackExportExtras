@@ -1,4 +1,24 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+/*
+ * Flashback Export Extras
+ * Copyright (C) RethinkQAQ
+ *
+ * This file is part of Flashback Export Extras.
+ *
+ * Flashback Export Extras is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * Flashback Export Extras is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License along
+ * with Flashback Export Extras. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ */
 package com.rethinkqaq.flashbackexportextras.integration;
 
 import com.moulberry.flashback.Flashback;
@@ -21,6 +41,8 @@ import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.ExportMo
 import com.rethinkqaq.flashbackexportextras.exporting.*;
 import net.minecraft.client.Minecraft;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -58,11 +80,9 @@ public final class FlashbackExportBridge {
 
     public static CompletableFuture<ExportSettings> choose(String job, FlashbackConfigV1 config, int[] ticks,
                                                           Supplier<CompletableFuture<ExportSettings>> upstream) {
-        if (!choosing.compareAndSet(false, true)) return CompletableFuture.completedFuture(null);
-        try {
+        return selectOnce(() -> {
             var prefs = FlashbackExportExtrasConfig.INSTANCE;
             if (prefs.getExportMode() == ExportMode.HDR10 && HdrExportState.isAvailable() && unsupportedHdr(config)) {
-                choosing.set(false);
                 return CompletableFuture.completedFuture(null);
             }
             String name = prefs.exrOutputName == null ? "" : prefs.exrOutputName.trim();
@@ -76,15 +96,51 @@ public final class FlashbackExportBridge {
                     prefs.hdrPaperWhiteNits, prefs.exportCameraPath, prefs.getCameraExportFormat(), prefs.cameraPathRelativeOrigin)
                     .forRuntime(HdrExportState.isAvailable());
             var future = options.mode() == ExportMode.EXR ? exr(job, config, ticks, options) : upstream.get();
-            return future.thenApply(settings -> settings == null ? null : register(settings, options))
-                    .whenComplete((result, failure) -> {
-                        choosing.set(false);
-                        if (failure != null) FlashbackExportExtras.LOGGER.error("Export selection failed", failure);
-                    });
+            return future.thenApply(settings -> settings == null ? null : register(settings, options));
+        });
+    }
+
+    static <T> CompletableFuture<T> selectOnce(Supplier<CompletableFuture<T>> open) {
+        if (!choosing.compareAndSet(false, true)) return CompletableFuture.completedFuture(null);
+        try {
+            var selection = open.get().whenComplete((result, failure) -> {
+                choosing.set(false);
+                if (failure != null) FlashbackExportExtras.LOGGER.error("Export selection failed", failure);
+            });
+            //? if sdl {
+            /*return selection.exceptionally(failure -> null);
+            *///?} else {
+            return selection;
+            //?}
         } catch (RuntimeException | Error failure) {
             choosing.set(false);
+            //? if sdl {
+            /*if (failure instanceof RuntimeException) {
+                FlashbackExportExtras.LOGGER.error("Could not open export dialog", failure);
+                return CompletableFuture.completedFuture(null);
+            }
+            *///?}
             throw failure;
         }
+    }
+
+    // Flashback 0.50 registers a pending SDL dialog before filtering its path.
+    // Resolve a usable directory before calling it, without changing saved preferences.
+    public static String initialDirectory(String configured) {
+        return initialDirectory(configured, Minecraft.getInstance().gameDirectory.toPath(), System.getProperty("user.home"));
+    }
+
+    static String initialDirectory(String configured, Path game, String home) {
+        for (String candidate : new String[]{configured, game.toString(), home}) {
+            if (candidate == null || candidate.isBlank()) continue;
+            try {
+                Path directory = Path.of(candidate).toAbsolutePath().normalize();
+                if (Files.isDirectory(directory) && Files.isReadable(directory)) return directory.toString();
+            } catch (InvalidPathException | SecurityException ignored) {
+                // A stale path can come from another OS or an inaccessible drive.
+            }
+        }
+        throw new IllegalStateException("No accessible initial directory for export");
     }
 
     private static CompletableFuture<ExportSettings> exr(String job, FlashbackConfigV1 config, int[] ticks,
@@ -111,7 +167,11 @@ public final class FlashbackExportBridge {
         if (panorama(config)) return CompletableFuture.completedFuture(null);
         *///?}
         // PNG_SEQUENCE only specifies directory semantics to ExportJob. No video codec is involved.
-        return AsyncFileDialogs.openFolderDialog(input.defaultExportPath).thenApply(folder -> {
+        String directory = input.defaultExportPath;
+        //? if sdl {
+        /*directory = initialDirectory(directory);
+        *///?}
+        return AsyncFileDialogs.openFolderDialog(directory).thenApply(folder -> {
             if (folder == null || folder.isBlank()) return null;
             return new ExportSettings(job, state, position, yaw, pitch, width, height, first, last,
                     //? if >=26.1 {

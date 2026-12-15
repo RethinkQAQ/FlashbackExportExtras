@@ -1,4 +1,24 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+/*
+ * Flashback Export Extras
+ * Copyright (C) RethinkQAQ
+ *
+ * This file is part of Flashback Export Extras.
+ *
+ * Flashback Export Extras is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * Flashback Export Extras is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License along
+ * with Flashback Export Extras. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ */
 package com.rethinkqaq.flashbackexportextras.smoke;
 
 //? if renderpearl {
@@ -20,6 +40,8 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.resources.Identifier;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import com.moulberry.flashback.utils.AsyncFileDialogs;
+import com.rethinkqaq.flashbackexportextras.integration.FlashbackExportBridge;
 import com.rethinkqaq.flashbackexportextras.exporting.*;
 import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
 import net.fabricmc.api.ClientModInitializer;
@@ -83,6 +105,12 @@ public final class RenderPearlSmoke implements ClientModInitializer {
     }
 
     private static void verify() {
+        // Reproduce the first-export input through Flashback's actual SDL path filter,
+        // without opening an interactive file picker or touching a replay.
+        String initial = FlashbackExportBridge.initialDirectory(null);
+        if (AsyncFileDialogs.filter(initial).isBlank() || !java.nio.file.Files.isDirectory(java.nio.file.Path.of(initial)))
+            throw new AssertionError("No valid first-export directory");
+        System.out.println("FEE_SMOKE first-export path filter passed");
         var target = new TextureTarget("FEE smoke", 8, 4, GpuFormat.RGBA16_FLOAT, GpuFormat.D32_FLOAT);
         var backend = GpuExportBackendFactory.get();
         var projection = new ProjectionData(0, -1, 0.05f, 0, true);

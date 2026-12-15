@@ -1,4 +1,24 @@
-// SPDX-License-Identifier: LGPL-3.0-or-later
+/*
+ * Flashback Export Extras
+ * Copyright (C) RethinkQAQ
+ *
+ * This file is part of Flashback Export Extras.
+ *
+ * Flashback Export Extras is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *
+ * Flashback Export Extras is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ * General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License along
+ * with Flashback Export Extras. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ */
 package com.rethinkqaq.flashbackexportextras.integration;
 
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtrasConfig.*;
@@ -7,12 +27,46 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
 import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExrAdapterTest {
     @TempDir Path dir;
+
+    @Test void exportDialogResolvesInitialDirectoryBeforeOpening() throws Exception {
+        Path game = Files.createDirectory(dir.resolve("game"));
+        Path home = Files.createDirectory(dir.resolve("home"));
+        Path configured = Files.createDirectory(dir.resolve("导出 目录"));
+        assertEquals(configured.toString(), FlashbackExportBridge.initialDirectory(
+                configured.toString(), game, home.toString()));
+        Files.delete(configured);
+        Path file = Files.createFile(dir.resolve("file"));
+        for (String invalid : new String[]{null, "", "  ", "bad\0path", configured.toString(), file.toString()}) {
+            assertEquals(game.toString(), FlashbackExportBridge.initialDirectory(invalid, game, home.toString()));
+        }
+        assertEquals(home.toString(), FlashbackExportBridge.initialDirectory(null, configured, home.toString()));
+        assertThrows(IllegalStateException.class, () -> FlashbackExportBridge.initialDirectory(null, configured, null));
+    }
+
+    @Test void exportDialogCanReopenAfterCancellation() {
+        var pending = new CompletableFuture<String>();
+        var first = FlashbackExportBridge.selectOnce(() -> pending);
+        assertNull(FlashbackExportBridge.selectOnce(() -> fail("Duplicate dialog")).join());
+        pending.complete(null);
+        assertNull(first.join());
+        assertEquals("ok", FlashbackExportBridge.selectOnce(() -> CompletableFuture.completedFuture("ok")).join());
+    }
+
+    //? if sdl {
+    /*@Test void dialogFailuresDoNotEscapeTheRenderThreadOrBlockRetry() {
+        assertNull(FlashbackExportBridge.selectOnce(() -> { throw new IllegalStateException("open"); }).join());
+        assertNull(FlashbackExportBridge.selectOnce(() ->
+                CompletableFuture.failedFuture(new IllegalStateException("callback"))).join());
+        assertEquals("ok", FlashbackExportBridge.selectOnce(() -> CompletableFuture.completedFuture("ok")).join());
+    }
+    *///?}
 
     @Test void delayedColorReadbacksKeepTheirCapturedId() throws Exception {
         var options = new ExportRequest.Options(ExportMode.EXR, "shot", ExrCompression.NONE,

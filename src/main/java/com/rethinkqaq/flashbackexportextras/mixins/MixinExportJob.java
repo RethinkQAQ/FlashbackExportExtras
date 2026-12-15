@@ -47,7 +47,6 @@ import org.spongepowered.asm.mixin.injection.At;
 /*import org.spongepowered.asm.mixin.injection.Coerce;
 *//*?}*/
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.io.IOException;
@@ -110,14 +109,12 @@ public class MixinExportJob {
 
     /*?}*/
 
-    // === Redirect createVideoWriter ===
-
     /*? if >=26.1 {*/
     /*@WrapOperation(method = "run",
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/ExportJob;createVideoWriter(Lcom/moulberry/flashback/exporting/ExportSettings;Lcom/moulberry/flashback/exporting/ExportJob$TempFileInfo;)Lcom/moulberry/flashback/exporting/VideoWriter;"),
             remap = false)
-    private VideoWriter redirectCreateWriter(ExportSettings settings, @Coerce Object tempFileInfo, Operation<VideoWriter> original) throws IOException {
+    private VideoWriter flashbackexportextras$createOrDelegateWriter(ExportSettings settings, @Coerce Object tempFileInfo, Operation<VideoWriter> original) throws IOException {
         String tempFileName = tempFileInfo == null ? null
                 : ((ExportJobTempFileInfoAccess) tempFileInfo).flashbackexportextras$getName();
         VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
@@ -128,7 +125,7 @@ public class MixinExportJob {
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/ExportJob;createVideoWriter(Lcom/moulberry/flashback/exporting/ExportSettings;Ljava/lang/String;)Lcom/moulberry/flashback/exporting/VideoWriter;"),
             remap = false)
-    private VideoWriter redirectCreateWriter(ExportSettings settings, String tempFileName, Operation<VideoWriter> original) throws IOException {
+    private VideoWriter flashbackexportextras$createOrDelegateWriter(ExportSettings settings, String tempFileName, Operation<VideoWriter> original) throws IOException {
         VideoWriter writer = flashbackexportextras$createWriter(settings, tempFileName);
         return writer != null ? writer : original.call(settings, tempFileName);
     }
@@ -237,12 +234,12 @@ public class MixinExportJob {
 
     // === Reserve a depth frame before Flashback renders it ===
 
-    @Redirect(method = "doExport",
+    @WrapOperation(method = "doExport",
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/SaveableFramebufferQueue;take()Lcom/moulberry/flashback/exporting/SaveableFramebuffer;"),
             remap = false)
     private SaveableFramebuffer flashbackexportextras$reserveDepthFrame(
-            SaveableFramebufferQueue downloader) {
+            SaveableFramebufferQueue downloader, Operation<SaveableFramebuffer> original) {
         if (isExrMode) feeExr.beforeCapture(() -> submitDownloadedFrames(feeExr, downloader,
                 //? if >=26.1 {
                 /*false
@@ -250,7 +247,7 @@ public class MixinExportJob {
                 true
                 //?}
         ));
-        SaveableFramebuffer framebuffer = downloader.take();
+        SaveableFramebuffer framebuffer = original.call(downloader);
         feeFramePending = cameraExporter != null;
         if (isExrMode) {
             long frameId = DepthCaptureState.reserveExportFrameId();
@@ -261,14 +258,13 @@ public class MixinExportJob {
 
     // === Start color download after the matching depth capture ===
 
-    @Redirect(method = "doExport",
+    @WrapOperation(method = "doExport",
             at = @At(value = "INVOKE",
                     target = "Lcom/moulberry/flashback/exporting/SaveableFramebufferQueue;startDownload(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/moulberry/flashback/exporting/SaveableFramebuffer;Z)V"),
             remap = false)
-    private void flashbackexportextras$captureAndStartDownload(SaveableFramebufferQueue downloader,
-                                                        RenderTarget target,
-                                                        SaveableFramebuffer framebuffer,
-                                                        boolean flag) {
+    private void flashbackexportextras$captureAndStartDownload(
+            SaveableFramebufferQueue downloader, RenderTarget target, SaveableFramebuffer framebuffer,
+            boolean flag, Operation<Void> original) {
         if (isExrMode) {
             long frameId = DepthCaptureState.submittedCaptureFrameId();
             if (frameId != flashbackexportextras_nextDepthColorFrameId
@@ -285,13 +281,12 @@ public class MixinExportJob {
             }
         }
         flashbackexportextras$captureHdrBeforeDownload(target);
-        downloader.startDownload(target, framebuffer, flag);
+        original.call(downloader, target, framebuffer, flag);
         if (isExrMode) {
             flashbackexportextras_nextDepthColorFrameId++;
         }
     }
 
-    /** HDR capture shares the depth redirect so the two injectors cannot consume the same invocation. */
     @Unique
     private void flashbackexportextras$captureHdrBeforeDownload(RenderTarget target) {
         /*? if hdr {*/

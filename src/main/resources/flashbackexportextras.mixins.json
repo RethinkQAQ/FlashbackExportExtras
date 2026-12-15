@@ -6,7 +6,6 @@
   "compatibilityLevel": "${java}",
   "client": [
     "MixinGameRenderer",
-    "DirectStateAccessInvoker",
     "MixinGlCommandEncoderDepthCopy",
     "MixinIrisRenderingPipeline",
     "MixinIrisGlDevicePipelineBypass",

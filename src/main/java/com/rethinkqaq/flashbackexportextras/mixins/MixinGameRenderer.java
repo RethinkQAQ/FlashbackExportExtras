@@ -21,15 +21,14 @@
  */
 package com.rethinkqaq.flashbackexportextras.mixins;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 /*? if renderpearl {*/
-/*import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.commands.CommandEncoder;
+/*import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 *//*?} elif >=1.21.5 {*/
-/*import com.mojang.blaze3d.opengl.GlTexture;
-import com.mojang.blaze3d.systems.CommandEncoder;
+/*import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.textures.GpuTexture;
 *//*?}*/
 import com.rethinkqaq.flashbackexportextras.FlashbackExportExtras;
@@ -41,7 +40,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Captures camera metadata and delegates version-specific depth work to the GPU backend. */
@@ -60,56 +58,31 @@ public class MixinGameRenderer {
         flashbackexportextras$capturePendingDepthBeforeClear(encoder);
         original.call(encoder, texture, depth);
     }
-    *//*?} elif >=26.2 {*/
-    /*@Redirect(method = "renderLevel",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"),
-            remap = false)
-    private void flashbackexportextras$redirectClearDepthTexture(CommandEncoder encoder, GpuTexture texture, double depth) {
-        flashbackexportextras$capturePendingDepthBeforeClear(encoder);
-        encoder.clearDepthTexture(texture, depth);
-    }
-
-    @Redirect(method = "render",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"),
-            remap = false)
-    private void flashbackexportextras$preserveDepthDuringGui(CommandEncoder encoder, GpuTexture texture, double depth) {
-        encoder.clearDepthTexture(texture, depth);
-    }
-    *//*?} elif >=26.1 {*/
-    /*@Redirect(method = "renderLevel",
-            at = @At(value = "INVOKE",
-                    target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"),
-            remap = false)
-    private void flashbackexportextras$redirectClearDepthTexture(CommandEncoder encoder, GpuTexture texture, double depth) {
-        flashbackexportextras$capturePendingDepthBeforeClear(encoder);
-        encoder.clearDepthTexture(texture, depth);
-    }
     *//*?} elif >=1.21.5 {*/
-    /*@Redirect(method = "renderLevel",
+    /*@WrapOperation(method = "renderLevel",
             at = @At(value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"),
             remap = false)
-    private void flashbackexportextras$redirectClearDepthTexture(CommandEncoder encoder, GpuTexture texture, double depth) {
+    private void flashbackexportextras$captureBeforeClear(CommandEncoder encoder, GpuTexture texture, double depth,
+                                                       Operation<Void> original) {
         flashbackexportextras$capturePendingDepthBeforeClear(encoder);
-        encoder.clearDepthTexture(texture, depth);
+        original.call(encoder, texture, depth);
     }
     *//*?} elif >=1.21.4 {*/
-    /*@Redirect(method = "renderLevel",
+    /*@WrapOperation(method = "renderLevel",
             at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(I)V"),
             remap = false)
-    private void flashbackexportextras$redirectClearInRenderLevel(int mask) {
+    private void flashbackexportextras$captureBeforeClear(int mask, Operation<Void> original) {
         if ((mask & 256) != 0) flashbackexportextras$capturePendingDepthBeforeClear(null);
-        com.mojang.blaze3d.systems.RenderSystem.clear(mask);
+        original.call(mask);
     }
     *//*?} else {*/
-    @Redirect(method = "renderLevel",
+    @WrapOperation(method = "renderLevel",
             at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V"),
             remap = false)
-    private void flashbackexportextras$redirectClearInRenderLevel(int mask, boolean getError) {
+    private void flashbackexportextras$captureBeforeClear(int mask, boolean getError, Operation<Void> original) {
         if ((mask & 256) != 0) flashbackexportextras$capturePendingDepthBeforeClear(null);
-        com.mojang.blaze3d.systems.RenderSystem.clear(mask, getError);
+        original.call(mask, getError);
     }
     /*?}*/
 

@@ -23,14 +23,12 @@ package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.rethinkqaq.flashbackexportextras.utils.Dummy;
 /*? if >=26.1 && <26.3 {*/
-/*import com.mojang.blaze3d.buffers.GpuBuffer;
+/*import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.opengl.DirectStateAccess;
 import com.mojang.blaze3d.textures.GpuTexture;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 *//*?}*/
 import org.spongepowered.asm.mixin.Mixin;
 
@@ -41,38 +39,19 @@ import org.spongepowered.asm.mixin.Mixin;
 /*?}*/
 public class MixinGlCommandEncoderDepthCopy {
     /*? if >=26.1 && <26.3 {*/
-    /*@Unique private GpuTexture flashbackexportextras$copyTexture;
-
-    @Inject(method = "copyTextureToBuffer(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/buffers/GpuBuffer;JLjava/lang/Runnable;IIIII)V",
-            at = @At("HEAD"), remap = false)
-    private void flashbackexportextras$rememberCopyTexture(GpuTexture texture, GpuBuffer buffer, long offset,
-                                                    Runnable callback, int x, int y, int width, int height,
-                                                    int mipLevel, CallbackInfo ci) {
-        flashbackexportextras$copyTexture = texture;
-    }
-
-    @Redirect(method = "copyTextureToBuffer(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/buffers/GpuBuffer;JLjava/lang/Runnable;IIIII)V",
+    /*@WrapOperation(method = "copyTextureToBuffer(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/buffers/GpuBuffer;JLjava/lang/Runnable;IIIII)V",
             at = @At(value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/opengl/DirectStateAccess;bindFrameBufferTextures(IIIII)V"),
             remap = false)
-    private void flashbackexportextras$bindDepthAttachment(DirectStateAccess access, int framebuffer, int colorTexture,
-                                                    int depthTexture, int mipLevel, int bindTarget) {
-        GpuTexture texture = flashbackexportextras$copyTexture;
+    private void flashbackexportextras$bindDepthAttachment(
+            DirectStateAccess access, int framebuffer, int colorTexture, int depthTexture,
+            int mipLevel, int bindTarget, Operation<Void> original,
+            @Local(argsOnly = true) GpuTexture texture) {
         if (texture != null && texture.getFormat().hasDepthAspect() && depthTexture == 0) {
-            ((DirectStateAccessInvoker) access).flashbackexportextras$bindFrameBufferTextures(
-                    framebuffer, 0, colorTexture, mipLevel, bindTarget);
-        } else {
-            ((DirectStateAccessInvoker) access).flashbackexportextras$bindFrameBufferTextures(
-                    framebuffer, colorTexture, depthTexture, mipLevel, bindTarget);
+            depthTexture = colorTexture;
+            colorTexture = 0;
         }
-    }
-
-    @Inject(method = "copyTextureToBuffer(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/buffers/GpuBuffer;JLjava/lang/Runnable;IIIII)V",
-            at = @At("RETURN"), remap = false)
-    private void flashbackexportextras$forgetCopyTexture(GpuTexture texture, GpuBuffer buffer, long offset,
-                                                   Runnable callback, int x, int y, int width, int height,
-                                                   int mipLevel, CallbackInfo ci) {
-        flashbackexportextras$copyTexture = null;
+        original.call(access, framebuffer, colorTexture, depthTexture, mipLevel, bindTarget);
     }
     *//*?}*/
 }
