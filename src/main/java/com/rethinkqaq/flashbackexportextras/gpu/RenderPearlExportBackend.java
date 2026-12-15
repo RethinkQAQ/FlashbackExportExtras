@@ -150,6 +150,21 @@ final class RenderPearlExportBackend implements GpuExportBackend {
     // Iris 1.12 can redirect both pass creation and pipeline lookup while rendering the world.
     // Keep the optional class reference out of the vanilla path and restore nested bypasses.
     private static final class IrisCompat {
+        private static boolean warnedDepthFallback;
+
+        static boolean reversedDepth(ProjectionData projection) {
+            try {
+                return net.irisshaders.iris.api.v0.IrisApi.getInstance().isReverseZDuringShaders();
+            } catch (LinkageError | RuntimeException failure) {
+                if (!warnedDepthFallback) {
+                    warnedDepthFallback = true;
+                    com.rethinkqaq.flashbackexportextras.FlashbackExportExtras.LOGGER.warn(
+                            "Cannot query Iris depth direction, using the world projection", failure);
+                }
+                return projection.reversed();
+            }
+        }
+
         static void record(Ring ring, CommandEncoder encoder, GpuTextureView input,
                            long id, ProjectionData projection, float peak) {
             boolean previous = net.irisshaders.iris.vertices.ImmediateState.bypass;
@@ -188,6 +203,7 @@ final class RenderPearlExportBackend implements GpuExportBackend {
         long id;
         ProjectionData projection;
         boolean iris;
+        DepthCaptureState.Encoding encoding;
     }
 
     private static final class Ring {
@@ -227,6 +243,12 @@ final class RenderPearlExportBackend implements GpuExportBackend {
         void record(CommandEncoder encoder, GpuTextureView source, long id, ProjectionData projection, float peak) {
             Slot slot = slots[next];
             collect(slot, TIMEOUT_NS, true);
+            if (stream == Stream.DEPTH) {
+                // Iris depth direction is pass-specific. The fence may signal in a later frame.
+                slot.iris = IrisDepthCaptureState.isShaderPackPipelineActive();
+                boolean reversed = slot.iris ? IrisCompat.reversedDepth(projection) : projection.reversed();
+                slot.encoding = reversed ? DepthCaptureState.Encoding.REVERSED_NDC : DepthCaptureState.Encoding.STANDARD_NDC;
+            }
             if (parameters != null) {
                 try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
                     encoder.writeToBuffer(parameters.slice(), stack.calloc(16).putFloat(0, peak));
@@ -250,7 +272,6 @@ final class RenderPearlExportBackend implements GpuExportBackend {
             //?}
             slot.id = id;
             slot.projection = projection;
-            slot.iris = IrisDepthCaptureState.isShaderPackPipelineActive();
             slot.fence = encoder.createFence();
             next = (next + 1) % slots.length;
         }
@@ -273,8 +294,6 @@ final class RenderPearlExportBackend implements GpuExportBackend {
             try (var mapped = slot.buffer.slice().map(true, false)) {
                 ByteBuffer data = mapped.data().slice(0, bytes).order(ByteOrder.LITTLE_ENDIAN);
                 if (stream == Stream.DEPTH) {
-                    boolean reversed = !slot.iris && slot.projection.reversed();
-                    var encoding = reversed ? DepthCaptureState.Encoding.REVERSED_NDC : DepthCaptureState.Encoding.STANDARD_NDC;
                     var copy = DepthCaptureState.acquireBuffer();
                     try {
                         copy.put(data.asFloatBuffer()).flip();
@@ -283,7 +302,7 @@ final class RenderPearlExportBackend implements GpuExportBackend {
                         throw failure;
                     }
                     DepthCaptureState.submit(new DepthCaptureState.DepthFrame(slot.id, copy, slot.projection,
-                            encoding, slot.iris ? "Iris main depth" : "RenderPearl main depth"));
+                            slot.encoding, slot.iris ? "Iris main depth" : "RenderPearl main depth"));
                 } else {
                     var copy = MemoryUtil.memAlloc(bytes).put(data).flip();
                     //? if hdr {

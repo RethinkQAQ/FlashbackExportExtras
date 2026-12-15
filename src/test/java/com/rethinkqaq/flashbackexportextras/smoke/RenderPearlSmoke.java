@@ -113,7 +113,11 @@ public final class RenderPearlSmoke implements ClientModInitializer {
         System.out.println("FEE_SMOKE first-export path filter passed");
         var target = new TextureTarget("FEE smoke", 8, 4, GpuFormat.RGBA16_FLOAT, GpuFormat.D32_FLOAT);
         var backend = GpuExportBackendFactory.get();
-        var projection = new ProjectionData(0, -1, 0.05f, 0, true);
+        float near = 0.05f, far = 1024f;
+        var projection = new ProjectionData(near / (far - near), -1, near * far / (far - near), 0, true);
+        boolean iris = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+        // A surface five blocks away was previously reconstructed as ~0.0505 with Iris.
+        float fiveBlocks = (near / 5f - near / far) / (1 - near / far);
         DepthCaptureState.begin(new FrameBufferPool(8, 4, 8));
         try {
             // Wrap all staging slots. A copy recorded after the clear would return zero.
@@ -121,10 +125,12 @@ public final class RenderPearlSmoke implements ClientModInitializer {
                 long id = DepthCaptureState.reserveExportFrameId();
                 var encoder = RenderSystem.getDevice().createCommandEncoder();
                 encoder.clearColorAndDepthTextures(target.getColorTexture(), new Vector4f(1, 1, 1, 0.5f),
-                        target.getDepthTexture(), (i + 1) / 8.0);
+                        target.getDepthTexture(), i == 1 ? fiveBlocks : (i + 1) / 8.0);
                 // A spatial gradient also catches reversed rows and incorrect pixel strides.
                 if (i == 0) drawGradient(encoder, target);
+                if (iris && i == 1) IrisDepthCaptureState.markShaderPackPipelineActive();
                 backend.captureDepthBeforeClear(encoder, target, 8, 4, projection, id);
+                IrisDepthCaptureState.beginRenderFrame();
                 DepthCaptureState.markCaptureSubmitted(id);
                 encoder.clearDepthTexture(target.getDepthTexture(), 0.0);
                 encoder.submit();
@@ -137,6 +143,13 @@ public final class RenderPearlSmoke implements ClientModInitializer {
                     throw new AssertionError("Missing or mislabelled frame " + i);
                 for (int p = 0; p < 32; p++) {
                     float depth = frame.data.get(p);
+                    if (i == 1) {
+                        float linear = frame.projection.convert(depth, frame.encoding, true);
+                        float normalized = frame.projection.convert(depth, frame.encoding, false);
+                        if (!(Math.abs(linear - 5f) < 0.001f && Math.abs(normalized - (1 - fiveBlocks)) < 0.00001f))
+                            throw new AssertionError("Unexpected camera Z " + linear + ", normalized " + normalized);
+                        continue;
+                    }
                     float expected = i == 0 ? (p + 1) / 32f : (i + 1) / 8f;
                     if (depth != expected) throw new AssertionError(
                             "Depth " + depth + " != " + expected + " for frame " + i + " pixel " + p);
@@ -144,6 +157,7 @@ public final class RenderPearlSmoke implements ClientModInitializer {
                 DepthCaptureState.releaseBuffer(frame.data);
             }
             DepthCaptureState.verifyComplete(7);
+            System.out.println("FEE_SMOKE five-block depth passed, simulated Iris pipeline=" + iris);
             //? if hdr {
             backend.captureSceneLinearHdr(target, 8, 4, 0);
             backend.captureHdr(target, 8, 4, 1000, 0);
