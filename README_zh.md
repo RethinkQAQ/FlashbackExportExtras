@@ -32,5 +32,22 @@ OpenEXR 输出主要用于 Blender、After Effects 等软件进行合成和后�
 
 - Minecraft 1.21–1.21.11：Flashback 0.39.10 或更新的 0.39.x 版本。
 - Minecraft 26.1–26.2：Flashback 0.43.6 或更新的 0.43.x 版本。
+- Minecraft 26.3 和 26.4 分别使用对应的 Flashback 0.50.x 发布包，最低版本为 0.50.0。
 
 请安装与 Minecraft 版本对应的 Flashback 文件。更早的 Flashback 版本不再受支持。
+
+## Minecraft 26.3 和 26.4
+
+两个版本都通过 RenderPearl 在 OpenGL 和 Vulkan 上回读 GPU 数据，支持 SDR 多层 EXR、透明背景、深度和相机路径。26.3 安装并启用兼容的 HDR Mod 后，可使用场景线性 EXR 和 HDR10 视频。26.4 暂时隐藏两种 HDR 模式。HDR 不可用时，当前任务会将 HDR10 切换为普通视频，将场景线性 EXR 切换为 SDR，并保留已保存的偏好设置。
+
+### 开发验证
+
+使用项目的 Gradle Wrapper（9.8.0）和 JDK 25。Loom 1.19.7 使用 Java 25 构建 26.x，使用 Java 21 构建 1.21.x。执行 `./gradlew build` 可以构建并测试全部十个目标。
+
+在有图形设备的机器上执行以下命令，两个新版本的客户端会分别在隔离目录中启动。将 `OPENGL` 换为 `VULKAN` 可测试 Vulkan。追加 `-PsmokeBare` 可在未加载 Iris、Sodium 和 HDR Mod 的情况下测试。
+
+```sh
+./gradlew :26.3:runClient :26.4:runClient -PsmokeApi=OPENGL --no-parallel --no-configuration-cache
+```
+
+客户端会检查 Flashback 类加载，在清除前采集合成深度数据，核对多个缓冲区的回读结果后退出。26.3 还会检查两种 HDR 转换着色器。可从 `FEE_SMOKE` 日志确认实际使用的图形后端。回放导出、光影包、相机对齐和合成效果仍需手动验证。

@@ -18,6 +18,21 @@ import static com.rethinkqaq.flashbackexportextras.exporting.DepthCaptureState.E
 class ExportPipelineTest {
     @TempDir Path dir;
 
+    @Test void unavailableHdrFallsBackPerJobWithoutLosingPreferences() {
+        for (var mode : List.of(ExportMode.EXR, ExportMode.HDR10)) {
+            var saved = new ExportRequest.Options(mode, "shot", ExrCompression.ZIP, true, true,
+                    true, 1000, 203, true, CameraPathExporter.Format.GLB, true);
+            var request = saved.forRuntime(false);
+            assertEquals(mode == ExportMode.EXR ? ExportMode.EXR : ExportMode.VIDEO, request.mode());
+            assertFalse(request.sceneLinear());
+            assertTrue(request.transparent());
+            assertTrue(request.camera());
+            assertSame(saved, saved.forRuntime(true));
+            assertEquals(mode, saved.mode());
+            assertTrue(saved.sceneLinear());
+        }
+    }
+
     @Test void frameWindowRejectsDuplicatesMissingAndStaleData() {
         List<Integer> freed = new ArrayList<>();
         var frames = new FrameCoordinator<Integer>(2, freed::add);

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+package com.rethinkqaq.flashbackexportextras.smoke;
+
+//? if renderpearl {
+/*
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+//? if pass_layout {
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+//?} else {
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+//?}
+import net.minecraft.resources.Identifier;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import com.rethinkqaq.flashbackexportextras.exporting.*;
+import com.rethinkqaq.flashbackexportextras.gpu.GpuExportBackendFactory;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.gui.screens.TitleScreen;
+import org.joml.Vector4f;
+
+// Test-only Fabric entrypoint. Never opens a world or a replay.
+public final class RenderPearlSmoke implements ClientModInitializer {
+    private boolean done;
+    private int ticks;
+
+    @Override public void onInitializeClient() {
+        try {
+            for (String target : new String[]{"editor.ui.windows.StartExportWindow", "exporting.ExportJob",
+                    "exporting.SaveableFramebuffer", "exporting.ExportJob$TempFileInfo", "utils.AsyncFileDialogs",
+                    "keyframe.impl.FOVKeyframe"}) {
+                Class.forName("com.moulberry.flashback." + target, false, getClass().getClassLoader()).getDeclaredMethods();
+            }
+        } catch (ClassNotFoundException failure) {
+            throw new AssertionError(failure);
+        }
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (done) return;
+            if (++ticks > 1500) throw new AssertionError("Title screen timeout: " + client.gui.screen());
+            if (client.gui.overlay() != null || !(client.gui.screen() instanceof TitleScreen)) return;
+            done = true;
+            verify();
+            System.out.println("FEE_SMOKE title and GPU readback passed on " +
+                    RenderSystem.getDevice().getDeviceInfo().backendName());
+            client.stop();
+        });
+    }
+
+    // RenderPearl's Vulkan upload helper only addresses the color aspect.
+    // Generate real fragment depth on the same command stream as the readback.
+    private static void drawGradient(CommandEncoder encoder, TextureTarget target) {
+        var pipeline = RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath("fee_gpu_smoke", "gradient"))
+                .withVertexShader(Identifier.fromNamespaceAndPath("flashbackexportextras", "core/flashbackexportextras_depth_copy"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath("fee_gpu_smoke", "core/gradient"))
+                .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
+                //? if pass_layout {
+                .withColorTargetState(ColorTargetState.DEFAULT)
+                //?} else {
+                .withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL))
+                //?}
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES).withCull(false).build();
+        try (var pass = encoder.createRenderPass(() -> "FEE smoke gradient",
+                //? if pass_layout {
+                RenderPassLayout.simple("FEE smoke gradient", GpuFormat.RGBA16_FLOAT, GpuFormat.D32_FLOAT),
+                //?}
+                target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+            //? if pass_layout {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
+            //?} else {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+            //?}
+            pass.draw(3, 1, 0, 0);
+        }
+    }
+
+    private static void verify() {
+        var target = new TextureTarget("FEE smoke", 8, 4, GpuFormat.RGBA16_FLOAT, GpuFormat.D32_FLOAT);
+        var backend = GpuExportBackendFactory.get();
+        var projection = new ProjectionData(0, -1, 0.05f, 0, true);
+        DepthCaptureState.begin(new FrameBufferPool(8, 4, 8));
+        try {
+            // Wrap all staging slots. A copy recorded after the clear would return zero.
+            for (int i = 0; i < 7; i++) {
+                long id = DepthCaptureState.reserveExportFrameId();
+                var encoder = RenderSystem.getDevice().createCommandEncoder();
+                encoder.clearColorAndDepthTextures(target.getColorTexture(), new Vector4f(1, 1, 1, 0.5f),
+                        target.getDepthTexture(), (i + 1) / 8.0);
+                // A spatial gradient also catches reversed rows and incorrect pixel strides.
+                if (i == 0) drawGradient(encoder, target);
+                backend.captureDepthBeforeClear(encoder, target, 8, 4, projection, id);
+                DepthCaptureState.markCaptureSubmitted(id);
+                encoder.clearDepthTexture(target.getDepthTexture(), 0.0);
+                encoder.submit();
+                backend.endFrame();
+            }
+            backend.flush();
+            for (int i = 0; i < 7; i++) {
+                var frame = DepthCaptureState.poll(i);
+                if (frame == null || frame.encoding != DepthCaptureState.Encoding.REVERSED_NDC)
+                    throw new AssertionError("Missing or mislabelled frame " + i);
+                for (int p = 0; p < 32; p++) {
+                    float depth = frame.data.get(p);
+                    float expected = i == 0 ? (p + 1) / 32f : (i + 1) / 8f;
+                    if (depth != expected) throw new AssertionError(
+                            "Depth " + depth + " != " + expected + " for frame " + i + " pixel " + p);
+                }
+                DepthCaptureState.releaseBuffer(frame.data);
+            }
+            DepthCaptureState.verifyComplete(7);
+            //? if hdr {
+            backend.captureSceneLinearHdr(target, 8, 4, 0);
+            backend.captureHdr(target, 8, 4, 1000, 0);
+            backend.flush();
+            var linear = SceneLinearHdrCaptureState.poll(0);
+            try {
+                if (linear == null || linear.data.getShort(0) != 0x3c00 || linear.data.getShort(6) != 0x3800)
+                    throw new AssertionError("Unexpected scene-linear white or alpha");
+            } finally {
+                if (linear != null) SceneLinearHdrCaptureState.release(linear.data);
+            }
+            var pq = HdrVideoCaptureState.poll(0);
+            try {
+                if (pq == null || Math.abs(Short.toUnsignedInt(pq.data.getShort(0)) / 65535.0 - 0.751827) > 0.002)
+                    throw new AssertionError("Unexpected PQ encoding of 1000 nit white");
+            } finally {
+                if (pq != null) org.lwjgl.system.MemoryUtil.memFree(pq.data);
+            }
+            //?}
+        } finally {
+            GpuExportBackendFactory.reset();
+            GpuExportBackendFactory.releasePendingOnRenderThread();
+            DepthCaptureState.reset();
+            SceneLinearHdrCaptureState.reset();
+            //? if hdr {
+            HdrVideoCaptureState.reset();
+            //?}
+            target.destroyBuffers();
+        }
+    }
+}
+*///?}

@@ -32,5 +32,22 @@ Choose **Multilayer OpenEXR** and a parent folder. A sequence named `home` write
 
 - Minecraft 1.21–1.21.11: Flashback 0.39.10 or a newer 0.39.x release.
 - Minecraft 26.1–26.2: Flashback 0.43.6 or a newer 0.43.x release.
+- Minecraft 26.3 and 26.4 each require their own Flashback 0.50.x build, starting at 0.50.0.
 
 Install the Flashback file for your Minecraft version. Earlier Flashback versions are no longer supported.
+
+## Minecraft 26.3 and 26.4
+
+Both versions use RenderPearl for GPU readback on OpenGL and Vulkan. Both offer SDR multilayer EXR, transparent backgrounds, depth, and camera paths. On 26.3, install and enable a compatible HDR Mod to use scene-linear EXR or HDR10 video. The 26.4 build hides both HDR modes. When HDR is unavailable, saved HDR10 settings fall back to normal video and scene-linear EXR falls back to SDR for that job. The saved preferences are preserved.
+
+### Developer checks
+
+Use the Gradle wrapper (9.8.0) and JDK 25. Loom 1.19.7 builds the 26.x targets with Java 25 and the 1.21.x targets with Java 21. Run `./gradlew build` to build and test all ten targets.
+
+On a machine with a graphics device, run the following to start both new clients in isolated test directories. Replace `OPENGL` with `VULKAN` to test Vulkan. Add `-PsmokeBare` to omit Iris, Sodium, and HDR Mod.
+
+```sh
+./gradlew :26.3:runClient :26.4:runClient -PsmokeApi=OPENGL --no-parallel --no-configuration-cache
+```
+
+Each client checks Flashback class loading, copies synthetic depth samples before clearing them, verifies the results across multiple staging buffers, and exits. The 26.3 check also exercises the two HDR conversion shaders. Check the actual backend in the `FEE_SMOKE` log line. Replay exports, shader packs, camera alignment, and visual compositing still need manual checks.

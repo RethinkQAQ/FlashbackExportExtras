@@ -27,6 +27,11 @@ val requiredJava = if (sc.current.parsed >= "26.1") {
     JavaVersion.VERSION_21
 }
 
+// Opt-in, isolated client check. The smoke mod never enters a release artifact.
+val smokeApi = providers.gradleProperty("smokeApi").orNull?.takeIf { sc.current.parsed >= "26.3" }
+val smokeBare = smokeApi != null && providers.gradleProperty("smokeBare").isPresent
+val smokeDirectory = layout.buildDirectory.dir("smoke/client").get().asFile
+
 repositories {
     mavenCentral()
     maven("https://api.modrinth.com/maven") { name = "Modrinth" }
@@ -62,10 +67,17 @@ dependencies {
 
     // Optional compatibility targets: available to the compiler and local
     // development runtime, but never declared as production requirements.
-    modCompileOnly("maven.modrinth:sodium:${property("deps.sodium")}")
-    modLocalRuntime("maven.modrinth:sodium:${property("deps.sodium")}")
-    modCompileOnly("maven.modrinth:iris:${property("deps.iris")}")
-    modLocalRuntime("maven.modrinth:iris:${property("deps.iris")}")
+    val iris = "maven.modrinth:iris:${property("deps.iris")}"
+    val sodium = "maven.modrinth:sodium:${property("deps.sodium")}"
+    if (smokeBare) {
+        // Exclude Iris from Loom's interface injection as well as the runtime.
+        compileOnly(iris)
+    } else {
+        modCompileOnly(sodium)
+        modLocalRuntime(sodium)
+        modCompileOnly(iris)
+        modLocalRuntime(iris)
+    }
 
     // Iris ships JCPP as a nested jar. Loom's development runtime does not
     // expose nested mod jars on the runClient classpath, so provide the same
@@ -94,7 +106,7 @@ dependencies {
     modLocalRuntime("com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.3.7-beta.1")
 
     val hdrMod = findProperty("deps.hdr_mod") as String?
-    if (!hdrMod.isNullOrBlank()) {
+    if (!smokeBare && !hdrMod.isNullOrBlank()) {
         // HDR is integrated through an optional Mixin, so its classes are now
         // regular compile/runtime dependencies for HDR-enabled versions.
         modImplementation("maven.modrinth:tycXenOB:$hdrMod")
@@ -126,6 +138,10 @@ dependencies {
         include(dependencies.create("org.lwjgl:lwjgl-tinyexr:$lwjglVersion:$classifier"))
     }
 
+    if (sc.current.parsed >= "26.3") {
+        // Loom adds Iris' interface to RenderTarget in the development Minecraft jar.
+        testImplementation(iris)
+    }
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -137,8 +153,26 @@ loom {
         generateRunConfig = true
         // Each Minecraft version needs an isolated Loom/Fabric runtime state.
         // Sharing `run` causes classTweaker namespace mismatches when switching versions.
-        runDirectory = rootProject.file("run/${sc.current.version}")
+        runDirectory = if (smokeApi != null) smokeDirectory else rootProject.file("run/${sc.current.version}")
         jvmArguments.add("-Dmixin.debug.export=true")
+    }
+}
+
+if (smokeApi != null) {
+    val smokeJar = tasks.register<Jar>("gpuSmokeJar") {
+        from(sourceSets.test.get().output) { include("**/smoke/**") }
+        from(rootProject.file("gradle/gpu-smoke"))
+        archiveClassifier.set("gpu-smoke")
+        destinationDirectory.set(layout.buildDirectory.dir("smoke"))
+    }
+    tasks.named<JavaExec>("runClient") {
+        classpath(smokeJar)
+        args("--graphicsBackend", smokeApi)
+        val options = smokeDirectory.resolve("options.txt")
+        doFirst {
+            options.parentFile.mkdirs()
+            if (!options.exists()) options.writeText("onboardAccessibility:false\n")
+        }
     }
 }
 
