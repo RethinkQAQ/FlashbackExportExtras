@@ -13,7 +13,12 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+//? if pass_layout {
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+//?} else {
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+//?}
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -48,9 +53,15 @@ final class RenderPearlExportBackend implements GpuExportBackend {
         final GpuFormat format;
         final int stride;
         final RenderPipeline pipeline;
+        //? if pass_layout {
+        final RenderPassLayout layout;
+        //?}
 
         Stream(String shader, GpuFormat format, int stride) {
             this.format = format;
+            //? if pass_layout {
+            layout = RenderPassLayout.simple("FEE " + shader, format);
+            //?}
             this.stride = stride;
             boolean depth = format == GpuFormat.R32_FLOAT;
             sampler = depth ? "InDepth" : "InSampler";
@@ -61,7 +72,11 @@ final class RenderPearlExportBackend implements GpuExportBackend {
                     .withVertexShader(shaderId(depth ? shader : "hdr_color_transform_blaze"))
                     .withFragmentShader(shaderId(shader))
                     .withBindGroupLayout(bindings.build())
+                    //? if pass_layout {
+                    .withColorTargetState(ColorTargetState.DEFAULT)
+                    //?} else {
                     .withColorTargetState(new ColorTargetState(Optional.empty(), format, ColorTargetState.WRITE_ALL))
+                    //?}
                     .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                     .withCull(false).build();
         }
@@ -178,13 +193,22 @@ final class RenderPearlExportBackend implements GpuExportBackend {
                     encoder.writeToBuffer(parameters.slice(), stack.calloc(16).putFloat(0, peak));
                 }
             }
+            //? if pass_layout {
+            try (RenderPass pass = encoder.createRenderPass(() -> "FEE " + stream, stream.layout, view, Optional.empty())) {
+                pass.setPipeline(RenderSystem.getCompiledPipeline(stream.pipeline, pass.activeSubpass()));
+            //?} else {
             try (RenderPass pass = encoder.createRenderPass(() -> "FEE " + stream, view, Optional.empty())) {
                 pass.setPipeline(RenderSystem.getCompiledPipeline(stream.pipeline));
+            //?}
                 pass.setUniform(stream.sampler, source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                 if (parameters != null) pass.setUniform("HdrParameters", parameters);
                 pass.draw(3, 1, 0, 0);
             }
+            //? if pass_layout {
+            encoder.copyTextureToBuffer(texture, slot.buffer, 0L, 0);
+            //?} else {
             encoder.copyTextureToBuffer(texture, slot.buffer, 0L, () -> {}, 0);
+            //?}
             slot.id = id;
             slot.projection = projection;
             slot.iris = IrisDepthCaptureState.isShaderPackPipelineActive();
