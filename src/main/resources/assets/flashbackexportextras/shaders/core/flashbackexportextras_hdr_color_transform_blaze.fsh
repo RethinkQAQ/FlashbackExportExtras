@@ -1,4 +1,8 @@
 #version 330
+//? if renderpearl {
+/*#extension GL_ARB_separate_shader_objects : require
+*/
+//?}
 
 uniform sampler2D InSampler;
 
@@ -6,7 +10,13 @@ layout(std140) uniform HdrParameters {
     float PeakBrightness;
 };
 
+//? if renderpearl {
+/*layout(location = 0)
+*///?}
 in vec2 texCoord;
+//? if renderpearl {
+/*layout(location = 0)
+*///?}
 out vec4 fragColor;
 
 const float PQ_M1 = 2610.0 / 16384.0;

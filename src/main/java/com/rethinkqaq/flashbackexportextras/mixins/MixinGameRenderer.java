@@ -23,7 +23,9 @@ package com.rethinkqaq.flashbackexportextras.mixins;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 /*? if renderpearl {*/
-/*import com.mojang.renderpearl.api.commands.CommandEncoder;
+/*import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 *//*?} elif >=1.21.5 {*/
 /*import com.mojang.blaze3d.opengl.GlTexture;
@@ -49,13 +51,14 @@ public class MixinGameRenderer {
     private boolean flashbackexportextras_cameraCaptureFailedLogged;
 
     /*? if renderpearl {*/
-    /*@Redirect(method = "renderLevel",
+    /*@WrapOperation(method = "render3dHud",
             at = @At(value = "INVOKE",
                     target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;clearDepthTexture(Lcom/mojang/renderpearl/api/textures/GpuTexture;D)V"),
             remap = false)
-    private void flashbackexportextras$redirectClearDepthTexture(CommandEncoder encoder, GpuTexture texture, double depth) {
+    private void flashbackexportextras$captureBeforeClear(CommandEncoder encoder, GpuTexture texture, double depth,
+                                                       Operation<Void> original) {
         flashbackexportextras$capturePendingDepthBeforeClear(encoder);
-        encoder.clearDepthTexture(texture, depth);
+        original.call(encoder, texture, depth);
     }
     *//*?} elif >=26.2 {*/
     /*@Redirect(method = "renderLevel",
